@@ -20,13 +20,14 @@ xcrun clang --version
 for spec in 'UI.m:InsulationCustomCPUUI' 'Runtime.mm:InsulationAppModeRuntime' 'Observer.mm:InsulationAppModeObserver'; do
  src=${spec%%:*}; name=${spec#*:}
  for arch in arm64 arm64e; do
-  extra=(); driver=clang
+  extra=(); driver=clang; frameworks=(-framework Foundation -lobjc)
   if [[ "$src" == *.mm ]]; then driver=clang++; extra=(-std=c++17); fi
+  if [[ "$src" == UI.m ]]; then frameworks+=(-framework UIKit -framework QuartzCore -framework CoreGraphics -F"$SDK/System/Library/PrivateFrameworks" -framework Preferences); fi
+  if [[ "$src" == Observer.mm ]]; then frameworks+=(-framework UIKit); fi
   xcrun "$driver" -target "$arch-apple-ios14.0" -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra \
    "${extra[@]}" -dynamiclib "addon/$src" -o "out/dylibs/$name.$arch.dylib" \
    -install_name "@loader_path/$name.dylib" -Wl,-headerpad,0x1000 \
-   -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
-   -F"$SDK/System/Library/PrivateFrameworks" -framework Preferences -lobjc
+   "${frameworks[@]}"
  done
  xcrun lipo -create "out/dylibs/$name.arm64.dylib" "out/dylibs/$name.arm64e.dylib" -output "out/dylibs/$name.dylib"
  codesign --force --sign - --timestamp=none "out/dylibs/$name.dylib"
@@ -35,6 +36,7 @@ for spec in 'UI.m:InsulationCustomCPUUI' 'Runtime.mm:InsulationAppModeRuntime' '
 done
 # Extract with dpkg-deb on Linux first; that job carries the original tree across as tar.
 tar -xf input/package-tree.tar
+cp out/tests.log out/logs/tests.log
 PREF=stage/Library/PreferenceBundles/InsulationPrefs.bundle/InsulationPrefs
 CORE=stage/Library/MobileSubstrate/DynamicLibraries/insulation.dylib
 python3 tools/add_load.py "$PREF" "$PREF.patched" --dylib @loader_path/InsulationCustomCPUUI.dylib > out/logs/patch-prefs.json

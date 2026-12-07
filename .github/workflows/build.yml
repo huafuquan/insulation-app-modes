@@ -15,12 +15,15 @@ jobs:
           for f in UI.m CustomCPUPreferences.h SharedState.h Runtime.mm Observer.mm; do test -s "addon/$f"; done
           sha256sum -c vendor/SHA256SUMS
           mkdir -p out
+          cc -I. tests/test_shared.c -o /tmp/test-shared
+          /tmp/test-shared | tee out/tests.log
+          python3 tests/test_policy.py | tee -a out/tests.log
           dpkg-deb -x vendor/*.deb stage
           dpkg-deb -x vendor/*.deb pristine
           dpkg-deb -e vendor/*.deb control
           test -L stage/usr/bin/ins
           test "$(readlink stage/usr/bin/ins)" = insulationctl
-          tar -cf out/package-tree.tar stage pristine control
+          tar -cf out/package-tree.tar stage pristine control out/tests.log
       - uses: actions/upload-artifact@v4
         with:
           name: extracted-original
@@ -71,7 +74,10 @@ jobs:
           dpkg-deb -I dist/*.deb | tee dist/control.log
           git archive --format=tar.gz -o dist/insulation-app-modes-source.tar.gz HEAD
           cp -a compiled/logs dist/
-          (cd dist && sha256sum *.deb *.tar.gz *.log logs/* > SHA256SUMS)
+          cp tools/DIAGNOSTICS.md tools/OBSERVER-COMPATIBILITY.md dist/
+          git rev-parse HEAD > dist/COMMIT.txt
+          cp vendor/SHA256SUMS dist/VENDOR-SHA256SUMS.txt
+          (cd dist && sha256sum *.deb *.tar.gz *.log *.md *.txt logs/* > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: insulation-appmode1-deb-source-verification

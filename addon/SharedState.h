@@ -11,6 +11,6 @@ static inline uint64_t INRuntimePack(uint32_t unixSeconds, unsigned mode) {
 }
 static inline unsigned INRuntimeMode(uint64_t state, uint32_t now) {
     uint32_t stamp = (uint32_t)(state >> 32);
-    if ((state & 0xffffff00ULL) || stamp > now || now - stamp >= IN_RUNTIME_TTL) return 0;
+    if ((state & 0xfffffffcULL) || stamp > now || now - stamp >= IN_RUNTIME_TTL) return 0;
     return (unsigned)(state & 3);
 }

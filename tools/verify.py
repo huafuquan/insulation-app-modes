@@ -27,7 +27,10 @@ for rel,added in pairs.items():
 for rel in ['Library/PreferenceBundles/InsulationPrefs.bundle/InsulationCustomCPUUI.dylib','Library/MobileSubstrate/DynamicLibraries/InsulationAppModeRuntime.dylib','Library/MobileSubstrate/DynamicLibraries/InsulationAppModeObserver.dylib']:
  info=inspect(ROOT/rel)
  assert len(info)==2 and {r['subtype']&0xffffff for r in info}=={0,2} and all(r['cpu']==0x100000c for r in info),rel+' not true arm64+arm64e'
+ if rel.endswith('InsulationAppModeRuntime.dylib'):
+  assert all('Preferences.framework' not in d and 'UIKit.framework' not in d for r in info for _,d in r['dependencies']), 'Runtime must not load UI frameworks'
  report[rel]=info
+subprocess.run(['python3','tests/test_runtime.py'],check=True)
 # Original files other than the two intentionally patched binaries must remain byte-identical.
 for old in ORIG.rglob('*'):
  rel=old.relative_to(ORIG); new=ROOT/rel

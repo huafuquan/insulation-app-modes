@@ -4,7 +4,7 @@ Add-on project for the user-provided Insulation package, retaining its original 
 
 ## Status
 
-Build infrastructure is prepared. Runtime.mm and Observer.mm must be reviewed and integrated before manually dispatching the workflow. There is deliberately no push-triggered build and no automatic dispatch.
+UI, Runtime, Observer and pinned original-binary manifest are integrated for a manually dispatched cloud build. There is deliberately no push-triggered build. This addon automatically selects the **complete original off / lowPower / fullPower mode**, preserving its other original switches; it is **not CPU-only**. Runtime makes an in-memory preference view only and never persists temporary mode changes. Generic foreground-visible scene gating is capability checked and fails back to the global mode, but **has not been validated on the target device**. Cloud compilation and package verification do not establish on-device functionality.
 
 ## Original binary provenance and rights
 
@@ -27,12 +27,11 @@ Download `insulation-appmode1-deb-source-verification`: `.deb`, `git archive` so
 
 ## Integration checklist
 
-- Add reviewed Runtime.mm and Observer.mm plus any explicitly required source headers; update public allowlist when adding files.
-- Runtime must compile as an addon without Theos or injected Substrate link dependencies; original symbols/hooks may be dynamically resolved.
-- Observer filter assumes SpringBoard; review implementation against that process before dispatch.
-- Confirm protocol compatibility with `SharedState.h` and settings header, UI schema, preference and roothide mapping.
-- Review compilation framework and linker needs for completed Objective-C++ sources.
-- The workflow has not yet been run; actual Apple SDK compatibility, patch header space and codesign behavior remain to be validated by the first complete-source build.
+- Keep publication allowlist synchronized with any new source headers.
+- Runtime uses Objective-C IMP chaining after UUID/text-hash validation of the supplied original binary; no Theos or Substrate linkage is required.
+- Observer runs in SpringBoard and dynamically loads the AXFrontBoardUtils visibility category when needed.
+- Review cloud run logs for SDK/compiler, signing and verification results. See `tools/DIAGNOSTICS.md` for the log inventory.
+- Before deployment, validate protocol, immediate disable, global restoration, and generic visible-scene behavior on the target device. Unknown capabilities must fall back to global mode.
 - Thermal management changes can affect device temperature, stability and battery. Test conservatively and provide a reliable disable/uninstall path.
 
 Public content is explicitly allowlisted: addon source/headers, build tools, this README, workflow, vendor deb and its checksum. No device logs, SSH addresses, credentials, historical working files or local compiler outputs are published.

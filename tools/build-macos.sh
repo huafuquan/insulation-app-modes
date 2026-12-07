@@ -31,7 +31,7 @@ for spec in 'UI.m:InsulationCustomCPUUI' 'Runtime.mm:InsulationAppModeRuntime' '
  done
  xcrun lipo -create "out/dylibs/$name.arm64.dylib" "out/dylibs/$name.arm64e.dylib" -output "out/dylibs/$name.dylib"
  codesign --force --sign - --timestamp=none "out/dylibs/$name.dylib"
- xcrun lipo -verify_arch arm64 arm64e "out/dylibs/$name.dylib"
+ xcrun lipo "out/dylibs/$name.dylib" -verify_arch arm64 arm64e
  codesign --verify --strict --verbose=2 "out/dylibs/$name.dylib"
 done
 # Extract with dpkg-deb on Linux first; that job carries the original tree across as tar.

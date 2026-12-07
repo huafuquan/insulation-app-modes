@@ -43,6 +43,40 @@ static void INError(UIViewController *controller) {
     [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
     [controller presentViewController:a animated:YES completion:nil];
 }
+// Confirmed in Theos MobileCoreServices headers: LSApplicationProxy's
+// isLaunchProhibited/isPlaceholder/isInstalled and LSBundleProxy.bundleURL.
+// SBAppTags / SBApplicationLaunchProhibited are Info.plist keys, not assumed
+// Objective-C selectors. Missing/unreadable metadata fails closed for this list.
+static id INProxyValue(id proxy, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    return [proxy respondsToSelector:sel] ? ((id(*)(id,SEL))objc_msgSend)(proxy, sel) : nil;
+}
+static BOOL INProxyFlag(id proxy, NSString *name, BOOL fallback) {
+    SEL sel = NSSelectorFromString(name);
+    return [proxy respondsToSelector:sel] ? ((BOOL(*)(id,SEL))objc_msgSend)(proxy, sel) : fallback;
+}
+static BOOL INDesktopApplication(id proxy) {
+    if (INProxyFlag(proxy, @"isLaunchProhibited", NO) ||
+        INProxyFlag(proxy, @"isPlaceholder", NO) ||
+        !INProxyFlag(proxy, @"isInstalled", YES)) return NO;
+    id url = INProxyValue(proxy, @"bundleURL");
+    if (![url isKindOfClass:NSURL.class] || ![url isFileURL] ||
+        ![[[url pathExtension] lowercaseString] isEqual:@"app"]) return NO;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Info.plist"]];
+    if (![info isKindOfClass:NSDictionary.class]) return NO;
+    id package = info[@"CFBundlePackageType"], executable = info[@"CFBundleExecutable"];
+    if (![package isEqual:@"APPL"] || ![executable isKindOfClass:NSString.class] || ![executable length]) return NO;
+    id tags = info[@"SBAppTags"];
+    if ([tags isKindOfClass:NSArray.class] && [tags containsObject:@"hidden"]) return NO;
+    for (NSString *key in @[@"SBApplicationLaunchProhibited", @"LSBackgroundOnly", @"LSUIElement", @"WKWatchKitApp"]) {
+        id value = info[key];
+        if ([value respondsToSelector:@selector(boolValue)] && [value boolValue]) return NO;
+    }
+    if ([info[@"NSExtension"] isKindOfClass:NSDictionary.class]) return NO;
+    // No bundle-ID, name, system/user, container, signing or install-source filter.
+    // A hidden .app is intentionally excluded even if it can be launched by URL.
+    return YES;
+}
 @interface INCPUApp : NSObject
 @property(copy) NSString *bundleID;
 @property(copy) NSString *name;
@@ -140,8 +174,7 @@ static void INError(UIViewController *controller) {
                     @try {
                         SEL identifierSEL = NSSelectorFromString(@"applicationIdentifier");
                         id bid = [proxy respondsToSelector:identifierSEL] ? ((id(*)(id,SEL))objc_msgSend)(proxy,identifierSEL) : nil;
-                        // Do not filter by applicationType, container, install source or visibility.
-                        if (![bid isKindOfClass:NSString.class] || ![bid length]) continue;
+                        if (![bid isKindOfClass:NSString.class] || ![bid length] || !INDesktopApplication(proxy)) continue;
                         NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"];
                         if ([bid rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound || [bid hasPrefix:@"."] || [bid hasSuffix:@"."] || [bid containsString:@".."] || unique[bid]) continue;
                         INCPUApp *app = [INCPUApp new]; app.bundleID = bid;
@@ -164,7 +197,7 @@ static void INError(UIViewController *controller) {
                 INCPUAppsController *s = weakSelf; if (!s) return;
                 s.loading = NO; s.navigationItem.rightBarButtonItem.enabled = YES; s.apps = apps;
                 for (UIButton *b in s.bulk.arrangedSubviews) b.enabled = apps.count > 0;
-                s.stateLabel.text = failure ?: [NSString stringWithFormat:@"已读取 %lu 个应用 · 顶部按钮设置全部（不受搜索影响）。每行再次点击已选模式，取消并跟随全局。%@", (unsigned long)apps.count, [INCustomCPURead()[INCustomCPUEnabledKey] boolValue] ? @"" : @"\n温控自定义当前关闭，保存的选择仍会保留。"];
+                s.stateLabel.text = failure ?: [NSString stringWithFormat:@"已读取 %lu 个桌面应用 · 已排除隐藏/禁止启动服务及无法读取元数据的条目。顶部按钮设置列表全部（不受搜索影响）。每行再次点击已选模式，取消并跟随全局。%@", (unsigned long)apps.count, [INCustomCPURead()[INCustomCPUEnabledKey] boolValue] ? @"" : @"\n温控自定义当前关闭，保存的选择仍会保留。"];
                 [s updateSearchResultsForSearchController:s.search]; [s.view setNeedsLayout];
             });
         }
@@ -235,9 +268,27 @@ static void INError(UIViewController *controller) {
     // Both supported superclass initializer paths converge here exactly once.
     if (self.toggle) return;
         self.selectionStyle = UITableViewCellSelectionStyleNone; self.backgroundColor = UIColor.clearColor;
-        UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO; card.backgroundColor = [UIColor.secondarySystemGroupedBackgroundColor colorWithAlphaComponent:0.94]; card.layer.cornerRadius = 20; card.layer.cornerCurve = kCACornerCurveContinuous;
-        card.layer.borderWidth = 0.5; card.layer.borderColor = [INPink() colorWithAlphaComponent:0.18].CGColor;
-        [self.contentView addSubview:card];
+        // Reuse the package's actual glass/shadow/rounded surface and its layout,
+        // rather than guessing opaque fills or keeping a separate portrait style.
+        Class surfaceClass = NSClassFromString(@"InsulationCardCell");
+        PSTableCell *surface = surfaceClass ? [[surfaceClass alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil specifier:nil] : nil;
+        SEL cardSEL = NSSelectorFromString(@"card");
+        id nativeCard = [surface respondsToSelector:cardSEL] ? ((id(*)(id,SEL))objc_msgSend)(surface, cardSEL) : nil;
+        UIView *card = [nativeCard isKindOfClass:UIView.class] ? nativeCard : nil;
+        if (card) {
+            surface.translatesAutoresizingMaskIntoConstraints = NO;
+            surface.userInteractionEnabled = YES;
+            [self.contentView addSubview:surface];
+            [NSLayoutConstraint activateConstraints:@[[surface.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor], [surface.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor], [surface.topAnchor constraintEqualToAnchor:self.contentView.topAnchor], [surface.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor]]];
+        } else {
+            card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO;
+            card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+            card.layer.cornerRadius = 22; card.layer.cornerCurve = kCACornerCurveContinuous;
+            [self.contentView addSubview:card];
+            [NSLayoutConstraint activateConstraints:@[[card.leadingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.leadingAnchor], [card.trailingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.trailingAnchor], [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4], [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4]]];
+        }
+        self.backgroundConfiguration = [UIBackgroundConfiguration clearConfiguration];
+        self.textLabel.hidden = YES; self.detailTextLabel.hidden = YES;
         UILabel *title = [UILabel new]; title.text = @"温控自定义"; title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
         [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
@@ -246,14 +297,14 @@ static void INError(UIViewController *controller) {
         [self.openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [self.openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
         [self.openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
-        [NSLayoutConstraint activateConstraints:@[[card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16], [card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16], [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4], [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4], [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
+        [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
 }
 - (UIViewController *)owner {
     UIResponder *responder = self;
     while ((responder = responder.nextResponder)) if ([responder isKindOfClass:UIViewController.class]) return (UIViewController *)responder;
     return nil;
 }
-- (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier { [super refreshCellContentsWithSpecifier:specifier]; id enabled = INCustomCPURead()[INCustomCPUEnabledKey]; self.toggle.on = [enabled respondsToSelector:@selector(boolValue)] && [enabled boolValue]; }
+- (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier { [super refreshCellContentsWithSpecifier:specifier]; self.textLabel.hidden = YES; self.detailTextLabel.hidden = YES; id enabled = INCustomCPURead()[INCustomCPUEnabledKey]; self.toggle.on = [enabled respondsToSelector:@selector(boolValue)] && [enabled boolValue]; }
 - (void)enabledChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
@@ -288,7 +339,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     if (modeIndex == NSNotFound || togglesIndex == NSNotFound || modeIndex+1 != togglesIndex) return original;
     Class specClass = NSClassFromString(@"PSSpecifier");
     if (![specClass respondsToSelector:@selector(preferenceSpecifierNamed:target:set:get:detail:cell:edit:)]) return original;
-    PSSpecifier *spec = [specClass preferenceSpecifierNamed:@"温控自定义" target:nil set:NULL get:NULL detail:Nil cell:4 edit:Nil]; // PSStaticTextCell, matching Root.plist.
+    PSSpecifier *spec = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:4 edit:Nil]; // PSStaticTextCell, matching Root.plist.
     if (!spec) return original;
     [spec setProperty:INEntryID forKey:@"id"];
     [spec setProperty:INCPUEntryCell.class forKey:@"cellClass"]; // Programmatic specifier needs Class, unlike Root.plist's serialized name.

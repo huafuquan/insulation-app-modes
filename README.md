@@ -1,8 +1,14 @@
 # Insulation application modes — independent add-on
 
-Package: `io.github.huafuquan.insulation-appmodes`, version `0.1.43.3+appmode2`, RootHide (`iphoneos-arm64e`). Requires the **unmodified original** `com.doimty.insulation (= 0.1.43.3)` and the bootstrap's compatible `mobilesubstrate` loader / PreferenceLoader.
+Package: `io.github.huafuquan.insulation-appmodes`, version `0.1.43.3+appmode3`, RootHide (`iphoneos-arm64e`). Requires the **unmodified original** `com.doimty.insulation (= 0.1.43.3)` and the bootstrap's compatible `mobilesubstrate` loader / PreferenceLoader.
 
-`appmode2` fixes settings-card recursive initialization and first-load entry installation. Original runtime mode policy and Observer behavior are retained: select the complete original off / lowPower / fullPower mode, not CPU-only. Temporary runtime choices remain in memory; unknown scene capability falls back to the global mode.
+`appmode3` retains the settings-card recursive-initialization and first-load entry fixes, reuses the original card surface and excludes internal services using application metadata (not an Apple/name blacklist). It adds bounded Runtime/Observer diagnostics and checks all five required AX selectors before deciding whether to load their provider. The actual on-device reason automatic mode switching did not take effect is **not established or claimed fixed**. Original mode policy remains: select the complete original off / lowPower / fullPower mode, not CPU-only. Temporary runtime choices remain in memory; unknown scene capability falls back to the global mode.
+
+## Temporary diagnostic boundary
+
+See [DIAGNOSTICS](tools/DIAGNOSTICS.md). Each target process records for at most **15 minutes after startup**, with an approximately **256 KiB cumulative limit per file** (at most one record over the limit), no rotation/truncation, and 16 fixed state-deduplication slots. Process restart renews the time window, not the existing file quota. Hook-path work adds only four relaxed atomic counters; summaries are main-queue tick based, not guaranteed wall-clock intervals. RootHide log mapping or permissions may fail without blocking the addon; unified-log availability is not guaranteed. Explicit diagnostic loading of libroothide may change loaded images and is not proof of prior-version symbol visibility.
+
+`collect-appmode3.sh`, README and diagnostics/test tools are **outside the deb**. The collector is read-only and requires the actual installed DynamicLibraries directory when its default is not valid; see the diagnostic guide. Review collected paths/logs privately before sharing. No device logs, crash reports, private device paths or identifiers are published.
 
 ## Independent loading
 
@@ -22,7 +28,7 @@ If an earlier integrated `com.doimty.insulation` appmode1 package is installed, 
 
 Manually dispatch `.github/workflows/build.yml`. Ubuntu verifies the pinned vendor checksum and runs policy tests. macOS Apple clang compiles genuine arm64 and arm64e slices using the pinned SDK commit `0222fd5413cf4b9af096f37b4621afa2688572f7`; lipo combines and codesign ad-hoc signs the addon dylibs. Verification checks architecture, signatures, precise filters and absence of original-path collisions. Ubuntu packages the addon only, with no maintainer scripts.
 
-Artifact `insulation-appmode2-deb-source-verification` contains the deb, exact-commit source archive, checksums and build/verification logs. Vendor is a fixed compatibility-test input in the repository/source archive only, never a payload of the addon deb. Build artifacts expire according to GitHub retention settings.
+Artifact `insulation-appmode3-deb-source-verification` contains the deb, exact-commit source archive, checksums and build/verification logs. Vendor is a fixed compatibility-test input in the repository/source archive only, never a payload of the addon deb. Build artifacts expire according to GitHub retention settings.
 
 ## Provenance and limitations
 

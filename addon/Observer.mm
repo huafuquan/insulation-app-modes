@@ -6,6 +6,7 @@
 #import <dlfcn.h>
 #import "CustomCPUPreferences.h"
 #import "SharedState.h"
+#import "Diagnostic.h"
 #include <string.h>
 
 static int inStateToken = NOTIFY_TOKEN_INVALID;
@@ -18,9 +19,16 @@ static void INLoadVisibilityCategory(void) {
     // Image path is in FBScene-ios16.h and iPhoneOS16.5 SDK's AXFrontBoardUtils.tbd.
     // Keep loaded: unloading ObjC categories is unsafe. No arbitrary paths or AX activation.
     Class scene = NSClassFromString(@"FBScene");
-    if (!scene || [scene instancesRespondToSelector:NSSelectorFromString(@"accessibilitySceneIsForegroundVisible")]) return;
+    if (!scene) { INDiagnosticEmit(@"AX load blocked=FBScene-absent"); return; }
+    NSArray *required=@[@"accessibilitySceneIsForegroundVisible", @"accessibilitySceneBelongsToTheSystemApp",
+        @"accessibilitySceneOwnerIsAUIApplication", @"accessibilityIsSceneOnMainScreen", @"accessibilityIsSceneOccluded"];
+    BOOL complete=YES;
+    for (NSString *key in required) if (![scene instancesRespondToSelector:NSSelectorFromString(key)]) complete=NO;
+    if (complete) { INDiagnosticEmit(@"AX required selectors already present"); return; }
     inAXHandle = dlopen("/System/Library/PrivateFrameworks/AXFrontBoardUtils.framework/AXFrontBoardUtils", RTLD_LAZY | RTLD_LOCAL);
-    if (!inAXHandle) NSLog(@"[InsulationObserver] AXFrontBoardUtils unavailable; visibility gating will follow global");
+    NSMutableArray *missing=[NSMutableArray array];
+    for (NSString *key in required) if (![scene instancesRespondToSelector:NSSelectorFromString(key)]) [missing addObject:key];
+    INDiagnosticEmit([NSString stringWithFormat:@"AX load=%d missing=%@",inAXHandle!=NULL,missing]);
 }
 
 static const char *INType(const char *p) {
@@ -42,7 +50,9 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
     return *known ? ((BOOL(*)(id,SEL))objc_msgSend)(o,NSSelectorFromString(key)) : NO;
 }
 static void INReload(void) {
+    INDiagnosticPrefs(@"observer");
     inPrefs = INCustomCPURead();
+    INDiagnosticState(2,[NSString stringWithFormat:@"observer enabled=%d",[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue]]);
     // Global file remains separate. Preserve the header's jbroot/path mapping.
     NSString *path = [[INCustomCPUPlistPath() stringByDeletingLastPathComponent]
         stringByAppendingPathComponent:@"com.doimty.insulation-prefs.plist"];
@@ -66,37 +76,45 @@ static NSString *INBundle(id scene) {
     return bundle;
 }
 static void INPublish(unsigned code) {
-    if (inStateToken == NOTIFY_TOKEN_INVALID) return;
-    if (notify_set_state(inStateToken,INRuntimePack((uint32_t)time(NULL),code)) == NOTIFY_STATUS_OK)
-        notify_post(IN_RUNTIME_NOTIFY);
+    if (inStateToken == NOTIFY_TOKEN_INVALID) { INDiagnosticState(4,@"publish invalid-token"); return; }
+    int status=notify_set_state(inStateToken,INRuntimePack((uint32_t)time(NULL),code));
+    int post=status==NOTIFY_STATUS_OK ? (int)notify_post(IN_RUNTIME_NOTIFY) : -1;
+    INDiagnosticState(4,[NSString stringWithFormat:@"publish code=%u set=%d post=%d",code,status,post]);
 }
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
     unsigned code = 0;
+    __block NSString *reason=@"no-custom-visible-app";
+    __block NSUInteger count=0;
+    __block NSUInteger qualified=0;
+    __block NSString *firstClass=@"none";
+    __block BOOL incomplete=NO, custom=NO;
     @try {
         INReload(); // Includes original global prefs, whose notification is not assumed.
         if (![inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
-            ![inPrefs[INCustomCPUEnabledKey] boolValue]) { INPublish(0); return; }
+            ![inPrefs[INCustomCPUEnabledKey] boolValue]) { INDiagnosticState(3,@"observer reason=disabled count=0 qualified=0 custom=0 incomplete=0"); INPublish(0); return; }
         BOOL known = NO;
         id lock = INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
         BOOL locked = INFlag(lock,@"isUILocked",&known);
-        if (!known || locked) { INPublish(0); return; }
+        if (!known || locked) { INDiagnosticState(3,known ? @"observer reason=locked count=0 qualified=0 custom=0 incomplete=0" : @"observer reason=lock-capability-unknown count=0 qualified=0 custom=0 incomplete=0"); INPublish(0); return; }
         id manager = INGet(NSClassFromString(@"FBSceneManager"),@"sharedInstance");
         SEL selector = NSSelectorFromString(@"enumerateScenesWithBlock:");
         NSMethodSignature *sig = [manager methodSignatureForSelector:selector];
         const char *r = sig ? INType(sig.methodReturnType) : NULL;
         const char *a = sig && sig.numberOfArguments == 3 ? INType([sig getArgumentTypeAtIndex:2]) : NULL;
         if (![manager respondsToSelector:selector] || !r || *r!='v' || !a || strcmp(a,"@?")) {
-            INPublish(0); return;
+            INDiagnosticState(3,@"observer reason=enumerator-absent-or-ABI-mismatch count=0 qualified=0 custom=0 incomplete=0"); INPublish(0); return;
         }
-        __block BOOL incomplete = NO, custom = NO;
-        __block NSUInteger count = 0;
         __block NSString *winner = nil;
         NSMutableSet *seen = [NSMutableSet set];
         // Existing Split source uses (id, BOOL *). Runtime @? does not encode block args.
         // Never read/write stop: safe even on a one-argument system implementation.
         void (^visit)(id,BOOL *) = ^(id scene,__unused BOOL *stop) {
-            if (++count > 128) { incomplete=YES; return; }
+            if (++count > 128) { if (!incomplete) { reason=@"too-many-scenes"; firstClass=NSStringFromClass([scene class]); } incomplete=YES; return; }
+            void (^unknown)(NSString *)=^(NSString *key) {
+                if (!incomplete) { reason=key; firstClass=NSStringFromClass([scene class]) ?: @"unknown"; }
+                incomplete=YES;
+            };
             id specification=INGet(scene,@"specification");
             Class appSpec=NSClassFromString(@"UIApplicationSceneSpecification");
             // Both FBScene.specification and UIApplicationSceneSpecification have supplied headers.
@@ -108,37 +126,39 @@ static void INEvaluate(void) {
             NSString *earlyBundle=INBundle(scene);
             if ([earlyBundle isEqual:@"com.apple.springboard"]) return;
             BOOL valid=INFlag(scene,@"isValid",&k);
-            if (!k) { incomplete=YES; return; }
+            if (!k) { unknown(@"scene-valid-capability-unknown"); return; }
             if (!valid) return;
             BOOL system=INFlag(scene,@"accessibilitySceneBelongsToTheSystemApp",&k);
-            if (!k) { incomplete=YES; return; }
+            if (!k) { unknown(@"scene-system-capability-unknown"); return; }
             if (system) return;
             BOOL app=INFlag(scene,@"accessibilitySceneOwnerIsAUIApplication",&k);
-            if (!k) { incomplete=YES; return; }
+            if (!k) { unknown(@"scene-owner-capability-unknown"); return; }
             if (!app) return;
             BOOL main=INFlag(scene,@"accessibilityIsSceneOnMainScreen",&k);
-            if (!k) { incomplete=YES; return; }
+            if (!k) { unknown(@"scene-screen-capability-unknown"); return; }
             if (!main) return;
             BOOL visible=INFlag(scene,@"accessibilitySceneIsForegroundVisible",&k);
-            if (!k) { incomplete=YES; return; }
+            if (!k) { unknown(@"scene-visible-capability-unknown"); return; }
             if (!visible) return;
             BOOL occluded=INFlag(scene,@"accessibilityIsSceneOccluded",&k);
-            if (!k) { incomplete=YES; return; }
+            if (!k) { unknown(@"scene-occluded-capability-unknown"); return; }
             if (occluded) return;
             NSString *bundle=INBundle(scene);
-            if (!bundle) { incomplete=YES; return; }
+            if (!bundle) { unknown(@"bundle-unknown"); return; }
             if ([bundle isEqual:@"com.apple.springboard"] || [seen containsObject:bundle]) return;
             [seen addObject:bundle];
             NSString *override=INCustomCPUEffectiveOverride(inPrefs,bundle);
             if (override) custom=YES;
             NSString *effective=override ?: inGlobal;
-            if (!effective) { incomplete=YES; return; }
+            if (!effective) { unknown(@"effective-mode-unknown"); return; }
             if (INRank(effective)>INRank(winner)) winner=effective;
         };
         ((void(*)(id,SEL,id))objc_msgSend)(manager,selector,visit);
         // A partial collection must never silently select a lower mode.
-        if (!incomplete && custom && seen.count) code=INCode(winner);
-    } @catch (__unused NSException *e) { code=0; }
+        qualified=seen.count;
+        if (!incomplete && custom && seen.count) { code=INCode(winner); reason=@"published"; }
+    } @catch (NSException *e) { code=0; reason=[@"exception:" stringByAppendingString:e.name ?: @"unknown"]; }
+    INDiagnosticState(3,[NSString stringWithFormat:@"observer reason=%@ firstClass=%@ count=%lu qualified=%lu custom=%d incomplete=%d global=%@ code=%u",reason,firstClass,(unsigned long)count,(unsigned long)qualified,custom,incomplete,inGlobal,code]);
     INPublish(code);
 }
 static void INQueueEvaluation(void) {
@@ -148,13 +168,19 @@ static void INQueueEvaluation(void) {
 }
 __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
+    os_log_with_type(OS_LOG_DEFAULT,OS_LOG_TYPE_DEFAULT,"InsulationAppModes appmode3 observer constructor reached (file init deferred)");
     dispatch_async(dispatch_get_main_queue(),^{
-        if (notify_register_check(IN_RUNTIME_NOTIFY,&inStateToken)!=NOTIFY_STATUS_OK) return;
+        INDiagnosticStart();
+        INDiagnosticEmit(@"observer main-queue initialization reached");
+        int status=notify_register_check(IN_RUNTIME_NOTIFY,&inStateToken);
+        INDiagnosticEmit([NSString stringWithFormat:@"notify register publisher=%d",status]);
+        if (status!=NOTIFY_STATUS_OK) return;
         INLoadVisibilityCategory();
         int token;
-        notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
+        int configStatus=notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
         // Known state-change hints, not a substitute for the bounded fallback poll.
-        notify_register_dispatch("com.apple.springboard.lockstate",&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
+        int lockStatus=notify_register_dispatch("com.apple.springboard.lockstate",&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
+        INDiagnosticEmit([NSString stringWithFormat:@"notify register config=%d lock=%d",configStatus,lockStatus]);
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INQueueEvaluation();}];
         inTimer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());

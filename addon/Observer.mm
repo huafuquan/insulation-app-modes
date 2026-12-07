@@ -12,7 +12,9 @@
 // Public SDK CXCallObserver/CXCall only. Ringing/dialing does not count;
 // connected, non-ended calls (including held calls) count. Unknown fails closed.
 static void INQueueEvaluation(void);
-@interface INCallState : NSObject <CXCallObserverDelegate>
+@interface INCallState : NSObject <CXCallObserverDelegate> {
+    int _refreshPending;
+}
 @property(strong) CXCallObserver *observer;
 @property BOOL connected;
 @property BOOL known;
@@ -31,7 +33,8 @@ static void INQueueEvaluation(void);
 }
 - (void)refresh {
     // calls may block during initial retrieval; never block SpringBoard main.
-    __weak typeof(self) weakSelf = self;
+    if (__atomic_exchange_n(&_refreshPending, 1, __ATOMIC_ACQ_REL)) return;
+    __weak INCallState *weakSelf = self;
     dispatch_async(self.queue, ^{
         INCallState *s = weakSelf; if (!s) return;
         BOOL known = NO, connected = NO;
@@ -48,6 +51,7 @@ static void INQueueEvaluation(void);
             BOOL value = known && connected;
             BOOL changed = owner.known != known || owner.connected != value;
             owner.known = known; owner.connected = value;
+            __atomic_store_n(&owner->_refreshPending, 0, __ATOMIC_RELEASE);
             if (changed) INQueueEvaluation();
         });
     });

@@ -27,7 +27,7 @@ class Tests(unittest.TestCase):
   for p in (R/'addon').iterdir():
    s=p.read_text();self.assertNotIn('INDiag',s);self.assertNotIn('.diag.',s);self.assertNotIn('UIPasteboard',s);self.assertNotIn('copyDiagnostic',s)
  def test_secondary_ui_frozen(self):
-  part=S[S.index('@interface INCPUApp :'):S.index('@interface INCPUEntryCell :')]
+  part=S[S.index('@interface INCPUApp :'):S.index('// Reuse the original mode tile')]
   import json
   for before,after in json.loads((R/"tests/app_ui_a10_changes.json").read_text()):
    part=part.replace(after,before,1)

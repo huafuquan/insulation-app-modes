@@ -170,15 +170,13 @@ static BOOL INDesktopApplication(id proxy) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             NSMutableDictionary<NSString *, INCPUApp *> *unique = [NSMutableDictionary dictionary];
-            NSString *failure = nil;
             @try {
                 Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
                 SEL defaultSEL = NSSelectorFromString(@"defaultWorkspace"), allSEL = NSSelectorFromString(@"allApplications");
                 if (!workspaceClass) { dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY); workspaceClass = NSClassFromString(@"LSApplicationWorkspace"); }
                 id workspace = [workspaceClass respondsToSelector:defaultSEL] ? ((id(*)(id,SEL))objc_msgSend)(workspaceClass, defaultSEL) : nil;
                 id applications = [workspace respondsToSelector:allSEL] ? ((id(*)(id,SEL))objc_msgSend)(workspace, allSEL) : nil;
-                if (![applications isKindOfClass:NSArray.class]) failure = @"系统未提供应用列表（LSApplicationWorkspace 不可用）。";
-                else for (id proxy in applications) {
+                if ([applications isKindOfClass:NSArray.class]) for (id proxy in applications) {
                     @try {
                         SEL identifierSEL = NSSelectorFromString(@"applicationIdentifier");
                         id bid = [proxy respondsToSelector:identifierSEL] ? ((id(*)(id,SEL))objc_msgSend)(proxy,identifierSEL) : nil;
@@ -200,7 +198,7 @@ static BOOL INDesktopApplication(id proxy) {
                         unique[bid] = app;
                     } @catch (__unused NSException *exception) { /* Skip only this malformed proxy. */ }
                 }
-            } @catch (__unused NSException *exception) { failure = @"读取应用列表失败，可点击刷新重试。"; }
+            } @catch (__unused NSException *exception) { /* Empty-state UI retains refresh access. */ }
             NSArray *apps = [[unique allValues] sortedArrayUsingComparator:^NSComparisonResult(INCPUApp *a, INCPUApp *b) { NSComparisonResult order = [a.name localizedStandardCompare:b.name]; return order == NSOrderedSame ? [a.bundleID compare:b.bundleID] : order; }];
             dispatch_async(dispatch_get_main_queue(), ^{
                 INCPUAppsController *s = weakSelf; if (!s) return;
@@ -255,6 +253,31 @@ static BOOL INDesktopApplication(id proxy) {
     // Cell owns target; callback reads its current representedID on touch, never captures indexPath.
     cell.onMode = ^(NSString *bid, NSInteger index) { [weakSelf chooseBundle:bid index:index]; };
     return cell;
+}
+@end
+
+// Reuse the original mode tile's semantic surface where it is available.
+// Search only the loaded Settings view hierarchy; do not instantiate private tiles.
+static UIView *INFindModeTile(UIView *root) {
+    Class tile = NSClassFromString(@"InsModeTile");
+    if (tile && [root isKindOfClass:tile]) return root;
+    for (UIView *child in root.subviews) { UIView *found = INFindModeTile(child); if (found) return found; }
+    return nil;
+}
+@interface INEntryButton : UIButton
+@end
+@implementation INEntryButton
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIView *root = self;
+    while (root.superview && ![root isKindOfClass:UITableView.class]) root = root.superview;
+    UIView *tile = INFindModeTile(root);
+    self.backgroundColor = tile.backgroundColor ?: UIColor.secondarySystemGroupedBackgroundColor;
+    self.layer.cornerRadius = tile.layer.cornerRadius > 0 ? tile.layer.cornerRadius : 12;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous]; [self setNeedsLayout];
 }
 @end
 
@@ -398,10 +421,10 @@ static char INEntryToggleKey;
     [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
     UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
-    UIButton *openButton = [UIButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    UIButton *openButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     [openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
     [openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    UIButton *batteryButton = [UIButton buttonWithType:UIButtonTypeSystem]; batteryButton.tintColor = INPink(); batteryButton.titleLabel.font = openButton.titleLabel.font;
+    UIButton *batteryButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; batteryButton.tintColor = INPink(); batteryButton.titleLabel.font = openButton.titleLabel.font;
     [batteryButton setTitle:@"按电量设置  ›" forState:UIControlStateNormal];
     [batteryButton addTarget:self action:@selector(openBattery) forControlEvents:UIControlEventTouchUpInside];
     [batteryButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;

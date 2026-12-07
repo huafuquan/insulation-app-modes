@@ -121,7 +121,7 @@ class Tests(unittest.TestCase):
   self.assertIn('UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_ruleTitle, modes]]',U)
   self.assertIn('minimumScaleFactor = 0.65',U)
  def test_original_app_page_exact(self):
-  s=U[U.index('@interface INCPUApp :'):U.index('@interface INCPUEntryCell :')]
+  s=U[U.index('@interface INCPUApp :'):U.index('// Reuse the original mode tile')]
   import json
   for before,after in json.loads((R/"tests/app_ui_a10_changes.json").read_text()):
    s=s.replace(after,before,1)

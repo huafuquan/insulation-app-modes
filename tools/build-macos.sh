@@ -54,6 +54,9 @@ from pathlib import Path
 p=Path('stage/Library/MobileSubstrate/DynamicLibraries/InsulationAppModeObserver.plist')
 p.write_bytes(plistlib.dumps({'Filter':{'Executables':['SpringBoard']}}))
 PY
+# codesign recognizes the preference main executable as a bundle and seals resources.
+# Reseal after adding the UI dylib, not before; otherwise it is an unsealed new resource.
+codesign --force --sign - --timestamp=none stage/Library/PreferenceBundles/InsulationPrefs.bundle
 python3 tools/verify.py
 # tar preserves extracted modes and symlinks; never upload the tree as loose files.
 tar -cf out/package-tree-signed.tar stage

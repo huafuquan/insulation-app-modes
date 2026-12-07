@@ -30,8 +30,29 @@ static NSArray *INGlyphs(void) { return @[@"applelogo", @"leaf.fill", @"bolt.fil
 static UIFont *INRuleTitleFont(void) { return [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; }
 static UIColor *INRuleTitleColor(void) { return UIColor.labelColor; }
 static UIColor *INPink(void) { return [UIColor colorWithRed:0.68 green:0.42 blue:0.56 alpha:1.0]; }
+// Only the four application bulk controls use this layout. Preserve an actual
+// 8pt image/title gap even when the equal-width column requires text fitting.
+@interface INBulkButton : UIButton
+@end
+@implementation INBulkButton
+- (CGSize)intrinsicContentSize {
+    CGSize size = [super intrinsicContentSize]; size.width += 8; return size;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = CGRectGetWidth(self.bounds), height = CGRectGetHeight(self.bounds);
+    CGFloat iconWidth = MIN(16, MAX(0, width - 12));
+    CGFloat available = MAX(0, width - iconWidth - 8 - 4);
+    CGFloat textWidth = MIN(available, ceil([self.titleLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, height)].width));
+    CGFloat start = (width - iconWidth - 8 - textWidth) / 2;
+    self.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    self.imageView.frame = CGRectMake(start, (height - 18) / 2, iconWidth, 18);
+    self.titleLabel.frame = CGRectMake(start + iconWidth + 8, 0, textWidth, height);
+    self.titleLabel.textAlignment = NSTextAlignmentCenter;
+}
+@end
 static UIButton *INButton(NSInteger index, BOOL text) {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *b = [(text ? INBulkButton.class : UIButton.class) buttonWithType:UIButtonTypeSystem];
     b.tag = index; b.tintColor = INPink(); b.layer.cornerRadius = 12;
     [b setImage:[UIImage systemImageNamed:INGlyphs()[index]] forState:UIControlStateNormal];
     if (text) { [b setTitle:INTitles()[index] forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; }
@@ -145,8 +166,8 @@ static BOOL INDesktopApplication(id proxy) {
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
     NSMutableArray *buttons = [NSMutableArray array];
     for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
-    UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INPink(); clear.layer.cornerRadius = 12;
-    [clear setImage:[UIImage systemImageNamed:@"xmark.circle"] forState:UIControlStateNormal];
+    UIButton *clear = [INBulkButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INPink(); clear.layer.cornerRadius = 12;
+    [clear setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
     clear.accessibilityLabel = @"全不选";
     [clear.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [clear setTitle:@"全不选" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
@@ -421,16 +442,28 @@ static char INEntryToggleKey;
     [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
     UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
-    UIButton *openButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    [openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *openButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    [openButton setTitle:@"按应用设置" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
     [openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     UIButton *batteryButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; batteryButton.tintColor = INPink(); batteryButton.titleLabel.font = openButton.titleLabel.font;
-    [batteryButton setTitle:@"按电量设置  ›" forState:UIControlStateNormal];
+    [batteryButton setTitle:@"按电量设置" forState:UIControlStateNormal];
     [batteryButton addTarget:self action:@selector(openBattery) forControlEvents:UIControlEventTouchUpInside];
     [batteryButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    for (UIButton *entry in @[openButton, batteryButton]) {
+        entry.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+        entry.contentEdgeInsets = UIEdgeInsetsZero;
+        entry.titleEdgeInsets = UIEdgeInsetsZero;
+        entry.imageEdgeInsets = UIEdgeInsetsZero;
+        entry.titleLabel.textAlignment = NSTextAlignmentCenter;
+        entry.titleLabel.numberOfLines = 1;
+        [entry setImage:nil forState:UIControlStateNormal];
+    }
     openButton.titleLabel.adjustsFontSizeToFitWidth = YES; batteryButton.titleLabel.adjustsFontSizeToFitWidth = YES;
     openButton.titleLabel.minimumScaleFactor = 0.8; batteryButton.titleLabel.minimumScaleFactor = 0.8;
     UIStackView *entries = [[UIStackView alloc] initWithArrangedSubviews:@[openButton, batteryButton]]; entries.spacing = 8; entries.distribution = UIStackViewDistributionFillEqually;
+    // Symmetric 6pt inset narrows each rounded surface by 6pt, not the title.
+    entries.layoutMargins = UIEdgeInsetsMake(0, 6, 0, 6);
+    entries.layoutMarginsRelativeArrangement = YES;
     self.toggle.accessibilityHint = @"统一启用或停用应用和电量规则，保留所有选择";
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, entries]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
@@ -500,7 +533,7 @@ static void INSelectMode(id self, SEL selector, NSString *mode) {
 }
 static NSArray *(*INOriginalSpecifiers)(id, SEL);
 static CGFloat (*INOriginalHeight)(id, SEL, UITableView *, NSIndexPath *);
-static NSString * const INEntryID = @"insulation-customcpu-entry-appmode10";
+static NSString * const INEntryID = @"insulation-customcpu-entry-appmode11";
 static id INProperty(id specifier, NSString *key) {
     return [specifier respondsToSelector:@selector(propertyForKey:)] ? [specifier propertyForKey:key] : nil;
 }
@@ -528,7 +561,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     // system grouping/background behavior not owned by the original card.
     PSSpecifier *group = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:0 edit:Nil];
     if (!group) return original;
-    [group setProperty:@"insulation-customcpu-group-appmode10" forKey:@"id"];
+    [group setProperty:@"insulation-customcpu-group-appmode11" forKey:@"id"];
     NSMutableArray *updated = [original mutableCopy];
     [updated insertObjects:@[group, spec] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(modeIndex+1, 2)]];
     // Original specifiers at 0x4000 caches via valueForKey:/setValue:forKey: @"_specifiers".

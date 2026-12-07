@@ -1,0 +1,46 @@
+[
+  [
+    "static UIButton *INButton(NSInteger index, BOOL text) {",
+    "// Only the four application bulk controls use this layout. Preserve an actual\n// 8pt image/title gap even when the equal-width column requires text fitting.\n@interface INBulkButton : UIButton\n@end\n@implementation INBulkButton\n- (CGSize)intrinsicContentSize {\n    CGSize size = [super intrinsicContentSize]; size.width += 8; return size;\n}\n- (void)layoutSubviews {\n    [super layoutSubviews];\n    CGFloat width = CGRectGetWidth(self.bounds), height = CGRectGetHeight(self.bounds);\n    CGFloat iconWidth = MIN(16, MAX(0, width - 12));\n    CGFloat available = MAX(0, width - iconWidth - 8 - 4);\n    CGFloat textWidth = MIN(available, ceil([self.titleLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, height)].width));\n    CGFloat start = (width - iconWidth - 8 - textWidth) / 2;\n    self.imageView.contentMode = UIViewContentModeScaleAspectFit;\n    self.imageView.frame = CGRectMake(start, (height - 18) / 2, iconWidth, 18);\n    self.titleLabel.frame = CGRectMake(start + iconWidth + 8, 0, textWidth, height);\n    self.titleLabel.textAlignment = NSTextAlignmentCenter;\n}\n@end\nstatic UIButton *INButton(NSInteger index, BOOL text) {"
+  ],
+  [
+    "UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];\n    b.tag",
+    "UIButton *b = [(text ? INBulkButton.class : UIButton.class) buttonWithType:UIButtonTypeSystem];\n    b.tag"
+  ],
+  [
+    "UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3;",
+    "UIButton *clear = [INBulkButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3;"
+  ],
+  [
+    "systemImageNamed:@\"xmark.circle\"",
+    "systemImageNamed:@\"xmark.circle.fill\""
+  ],
+  [
+    "openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;",
+    "openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;"
+  ],
+  [
+    "setTitle:@\"按应用设置  ›\" forState:UIControlStateNormal]",
+    "setTitle:@\"按应用设置\" forState:UIControlStateNormal]"
+  ],
+  [
+    "setTitle:@\"按电量设置  ›\" forState:UIControlStateNormal]",
+    "setTitle:@\"按电量设置\" forState:UIControlStateNormal]"
+  ],
+  [
+    "    openButton.titleLabel.adjustsFontSizeToFitWidth = YES;",
+    "    for (UIButton *entry in @[openButton, batteryButton]) {\n        entry.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;\n        entry.contentEdgeInsets = UIEdgeInsetsZero;\n        entry.titleEdgeInsets = UIEdgeInsetsZero;\n        entry.imageEdgeInsets = UIEdgeInsetsZero;\n        entry.titleLabel.textAlignment = NSTextAlignmentCenter;\n        entry.titleLabel.numberOfLines = 1;\n        [entry setImage:nil forState:UIControlStateNormal];\n    }\n    openButton.titleLabel.adjustsFontSizeToFitWidth = YES;"
+  ],
+  [
+    "entries.spacing = 8; entries.distribution = UIStackViewDistributionFillEqually;",
+    "entries.spacing = 8; entries.distribution = UIStackViewDistributionFillEqually;\n    // Symmetric 6pt inset narrows each rounded surface by 6pt, not the title.\n    entries.layoutMargins = UIEdgeInsetsMake(0, 6, 0, 6);\n    entries.layoutMarginsRelativeArrangement = YES;"
+  ],
+  [
+    "insulation-customcpu-entry-appmode10",
+    "insulation-customcpu-entry-appmode11"
+  ],
+  [
+    "insulation-customcpu-group-appmode10",
+    "insulation-customcpu-group-appmode11"
+  ]
+]

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p out/dylibs out/logs
 exec > >(tee out/logs/build.log) 2>&1
-for f in UI.m CustomCPUPreferences.h GlobalPolicy.h DiagnosticState.h Observer.mm; do
+for f in UI.m CustomCPUPreferences.h GlobalPolicy.h Observer.mm; do
   test -s "addon/$f" || { echo "Missing required source: addon/$f"; exit 1; }
 done
 SDK_COMMIT=0222fd5413cf4b9af096f37b4621afa2688572f7

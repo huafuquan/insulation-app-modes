@@ -1,6 +1,5 @@
 // ARC; UIKit/Foundation/QuartzCore. No Substrate dependency. Do not compile as MRC.
 #import <UIKit/UIKit.h>
-#import "DiagnosticState.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -43,6 +42,40 @@ static void INError(UIViewController *controller) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"无法保存" message:@"偏好文件不可写或格式无效，原设置未覆盖。" preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
     [controller presentViewController:a animated:YES completion:nil];
+}
+// Confirmed in Theos MobileCoreServices headers: LSApplicationProxy's
+// isLaunchProhibited/isPlaceholder/isInstalled and LSBundleProxy.bundleURL.
+// SBAppTags / SBApplicationLaunchProhibited are Info.plist keys, not assumed
+// Objective-C selectors. Missing/unreadable metadata fails closed for this list.
+static id INProxyValue(id proxy, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    return [proxy respondsToSelector:sel] ? ((id(*)(id,SEL))objc_msgSend)(proxy, sel) : nil;
+}
+static BOOL INProxyFlag(id proxy, NSString *name, BOOL fallback) {
+    SEL sel = NSSelectorFromString(name);
+    return [proxy respondsToSelector:sel] ? ((BOOL(*)(id,SEL))objc_msgSend)(proxy, sel) : fallback;
+}
+static BOOL INDesktopApplication(id proxy) {
+    if (INProxyFlag(proxy, @"isLaunchProhibited", NO) ||
+        INProxyFlag(proxy, @"isPlaceholder", NO) ||
+        !INProxyFlag(proxy, @"isInstalled", YES)) return NO;
+    id url = INProxyValue(proxy, @"bundleURL");
+    if (![url isKindOfClass:NSURL.class] || ![url isFileURL] ||
+        ![[[url pathExtension] lowercaseString] isEqual:@"app"]) return NO;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Info.plist"]];
+    if (![info isKindOfClass:NSDictionary.class]) return NO;
+    id package = info[@"CFBundlePackageType"], executable = info[@"CFBundleExecutable"];
+    if (![package isEqual:@"APPL"] || ![executable isKindOfClass:NSString.class] || ![executable length]) return NO;
+    id tags = info[@"SBAppTags"];
+    if ([tags isKindOfClass:NSArray.class] && [tags containsObject:@"hidden"]) return NO;
+    for (NSString *key in @[@"SBApplicationLaunchProhibited", @"LSBackgroundOnly", @"LSUIElement", @"WKWatchKitApp"]) {
+        id value = info[key];
+        if ([value respondsToSelector:@selector(boolValue)] && [value boolValue]) return NO;
+    }
+    if ([info[@"NSExtension"] isKindOfClass:NSDictionary.class]) return NO;
+    // No bundle-ID, name, system/user, container, signing or install-source filter.
+    // A hidden .app is intentionally excluded even if it can be launched by URL.
+    return YES;
 }
 @interface INCPUApp : NSObject
 @property(copy) NSString *bundleID;
@@ -141,8 +174,8 @@ static void INError(UIViewController *controller) {
                     @try {
                         SEL identifierSEL = NSSelectorFromString(@"applicationIdentifier");
                         id bid = [proxy respondsToSelector:identifierSEL] ? ((id(*)(id,SEL))objc_msgSend)(proxy,identifierSEL) : nil;
-                        // Do not filter by applicationType, container, install source or visibility.
-                        if (![bid isKindOfClass:NSString.class] || ![bid length]) continue;
+                        // Desktop application metadata only; no name, bundle prefix or install-source blacklist.
+                        if (![bid isKindOfClass:NSString.class] || ![bid length] || !INDesktopApplication(proxy)) continue;
                         NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"];
                         if ([bid rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound || [bid hasPrefix:@"."] || [bid hasSuffix:@"."] || [bid containsString:@".."] || unique[bid]) continue;
                         INCPUApp *app = [INCPUApp new]; app.bundleID = bid;
@@ -214,6 +247,7 @@ static void INError(UIViewController *controller) {
 @end
 
 @interface INCPUEntryCell : PSTableCell
+@property(strong) PSTableCell *nativeCard;
 @property(strong) UISwitch *toggle;
 @property(strong) UIButton *openButton;
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier;
@@ -236,24 +270,33 @@ static void INError(UIViewController *controller) {
     // Both supported superclass initializer paths converge here exactly once.
     if (self.toggle) return;
         self.selectionStyle = UITableViewCellSelectionStyleNone; self.backgroundColor = UIColor.clearColor;
-        UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO; card.backgroundColor = [UIColor.secondarySystemGroupedBackgroundColor colorWithAlphaComponent:0.94]; card.layer.cornerRadius = 20; card.layer.cornerCurve = kCACornerCurveContinuous;
-        card.layer.borderWidth = 0.5; card.layer.borderColor = [INPink() colorWithAlphaComponent:0.18].CGColor;
-        [self.contentView addSubview:card];
+        // The original four regions all inherit InsulationCardCell. Compose that
+        // exact class (not a lookalike), retaining its glass, shadow, card bounds,
+        // background clearing and traitCollectionDidChange:/layoutSubviews.
+        Class native = NSClassFromString(@"InsulationCardCell");
+        self.nativeCard = [[native alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil specifier:nil];
+        self.nativeCard.userInteractionEnabled = YES;
+        self.nativeCard.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.nativeCard.frame = self.contentView.bounds;
+        [self.contentView addSubview:self.nativeCard];
+        UIView *card = [self.nativeCard valueForKey:@"card"];
+        if (!card) return;
+        self.backgroundConfiguration = [UIBackgroundConfiguration clearConfiguration];
+        self.textLabel.hidden = YES; self.detailTextLabel.hidden = YES;
         UILabel *title = [UILabel new]; title.text = @"温控自定义"; title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
         [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
         UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
         self.openButton = [UIButton buttonWithType:UIButtonTypeSystem]; self.openButton.tintColor = INPink(); self.openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; self.openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-        [self.openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [self.openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
+        [self.openButton setTitle:@"自定义设置  ›" forState:UIControlStateNormal]; [self.openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
         [self.openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-        UIButton *defaults=[UIButton buttonWithType:UIButtonTypeSystem];
-        [defaults setTitle:@"设置恢复默认模式" forState:UIControlStateNormal];
-        [defaults addTarget:self action:@selector(chooseDefault) forControlEvents:UIControlEventTouchUpInside];
-        UIButton *diagnostic=[UIButton buttonWithType:UIButtonTypeSystem];
-        [diagnostic setTitle:@"复制诊断信息" forState:UIControlStateNormal];
-        [diagnostic addTarget:self action:@selector(copyDiagnostic) forControlEvents:UIControlEventTouchUpInside];
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton, defaults, diagnostic]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
-        [NSLayoutConstraint activateConstraints:@[[card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16], [card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16], [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4], [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4], [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
+        [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.nativeCard.frame = self.contentView.bounds;
+    [self.nativeCard setNeedsLayout]; [self.nativeCard layoutIfNeeded];
 }
 - (UIViewController *)owner {
     UIResponder *responder = self;
@@ -265,23 +308,6 @@ static void INError(UIViewController *controller) {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
 }
-- (void)chooseDefault {
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"恢复默认模式" message:@"桌面、锁屏、未配置应用或禁用时恢复此模式。首次自动捕获原全局；自动切换不会覆盖默认。" preferredStyle:UIAlertControllerStyleAlert];
-    NSArray *modes=@[@"off",@"lowPower",@"fullPower"], *titles=@[@"原生温控",@"低功耗",@"全性能"];
-    for (NSUInteger i=0;i<3;i++) {
-        NSString *mode=modes[i];
-        [a addAction:[UIAlertAction actionWithTitle:titles[i] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
-            if (!INCustomCPUUpdate(^(NSMutableDictionary *p){p[@"defaultMode"]=mode;}))INError([self owner]);
-        }]];
-    }
-    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [[self owner] presentViewController:a animated:YES completion:nil];
-}
-- (void)copyDiagnostic {
-    UIPasteboard.generalPasteboard.string=INDiagReport();
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"诊断信息已复制" message:@"直接粘贴发回；通知提交不等于硬件验收。" preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];[[self owner] presentViewController:a animated:YES completion:nil];
-}
 - (void)openApps {
     UIViewController *owner = [self owner]; if (!owner) return;
     INCPUAppsController *apps = [INCPUAppsController new];
@@ -292,6 +318,29 @@ static void INError(UIViewController *controller) {
 - (void)setSelected:(BOOL)selected animated:(BOOL)animated { [super setSelected:NO animated:animated]; }
 @end
 
+static void (*INOriginalSelectMode)(id, SEL, NSString *);
+static NSString *(*INOriginalCurrentMode)(id, SEL);
+static NSString *INUIStoredDefault(void) {
+    id manual=INCustomCPURead()[@"homeCPUMode"];
+    if (INCustomCPUValidMode(manual)) return manual;
+    NSString *path=[[INCustomCPUPlistPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-appmode6-state.plist"];
+    id saved=[NSDictionary dictionaryWithContentsOfFile:path][@"defaultMode"];
+    return INCustomCPUValidMode(saved) ? saved : nil;
+}
+static NSString *INCurrentMode(id self, SEL selector) {
+    return INUIStoredDefault() ?: INOriginalCurrentMode(self,selector);
+}
+static void INSelectMode(id self, SEL selector, NSString *mode) {
+    if (!INCustomCPUValidMode(mode)) { INOriginalSelectMode(self,selector,mode); return; }
+    // Call original BEFORE persisting the new UI value: its duplicate-value guard
+    // must compare against the previous default, not the just-selected value.
+    INOriginalSelectMode(self,selector,mode);
+    if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[@"homeCPUMode"]=mode; [p removeObjectForKey:@"defaultMode"]; })) {
+        INError(self); return;
+    }
+    SEL refresh=NSSelectorFromString(@"refreshCards");
+    if ([self respondsToSelector:refresh]) ((void(*)(id,SEL))objc_msgSend)(self,refresh);
+}
 static NSArray *(*INOriginalSpecifiers)(id, SEL);
 static CGFloat (*INOriginalHeight)(id, SEL, UITableView *, NSIndexPath *);
 static NSString * const INEntryID = @"insulation-customcpu-entry";
@@ -312,7 +361,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     if (modeIndex == NSNotFound || togglesIndex == NSNotFound || modeIndex+1 != togglesIndex) return original;
     Class specClass = NSClassFromString(@"PSSpecifier");
     if (![specClass respondsToSelector:@selector(preferenceSpecifierNamed:target:set:get:detail:cell:edit:)]) return original;
-    PSSpecifier *spec = [specClass preferenceSpecifierNamed:@"温控自定义" target:nil set:NULL get:NULL detail:Nil cell:4 edit:Nil]; // PSStaticTextCell, matching Root.plist.
+    PSSpecifier *spec = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:4 edit:Nil]; // PSStaticTextCell, matching Root.plist.
     if (!spec) return original;
     [spec setProperty:INEntryID forKey:@"id"];
     [spec setProperty:INCPUEntryCell.class forKey:@"cellClass"]; // Programmatic specifier needs Class, unlike Root.plist's serialized name.
@@ -336,13 +385,19 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     static BOOL installed = NO; if (installed) return YES;
     Class root = NSClassFromString(@"RootListController");
     Class card = NSClassFromString(@"InsulationModeCardCell");
-    if (!root || !card) return NO;
+    if (!root || !card || !NSClassFromString(@"InsulationCardCell")) return NO;
     // RootListController is a generic name: verify the known Insulation protocol surface.
     if (!class_getInstanceMethod(root, NSSelectorFromString(@"insCurrentMode")) || !class_getInstanceMethod(root, NSSelectorFromString(@"insPrefs"))) return NO;
     Method specs = class_getInstanceMethod(root,@selector(specifiers));
     SEL heightSEL = @selector(tableView:heightForRowAtIndexPath:);
     Method height = class_getInstanceMethod(root,heightSEL);
-    if (!specs || !height) return NO;
+    Method select = class_getInstanceMethod(root,NSSelectorFromString(@"insSelectMode:"));
+    Method current = class_getInstanceMethod(root,NSSelectorFromString(@"insCurrentMode"));
+    if (!specs || !height || !select || !current) return NO;
+    INOriginalSelectMode=(void *)method_getImplementation(select);
+    INOriginalCurrentMode=(void *)method_getImplementation(current);
+    class_replaceMethod(root,NSSelectorFromString(@"insSelectMode:"),(IMP)INSelectMode,method_getTypeEncoding(select));
+    class_replaceMethod(root,NSSelectorFromString(@"insCurrentMode"),(IMP)INCurrentMode,method_getTypeEncoding(current));
     INOriginalSpecifiers = (void *)method_getImplementation(specs);
     INOriginalHeight = (void *)method_getImplementation(height);
     // class_replaceMethod avoids modifying a superclass if an implementation is inherited.

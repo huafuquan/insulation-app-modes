@@ -43,7 +43,7 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
 static void INReload(void) {
     inPrefs = INCustomCPURead();
     BOOL ready=INPrepareDefault(inPrefs);
-    INDiagValue("defaultReady",ready);
+    
     inGlobal=ready ? inDefault : nil;
 
 }
@@ -65,17 +65,17 @@ static NSString *INBundle(id scene) {
 }
 static void INPublish(unsigned code) {
     NSString *target=code==1 ? @"off" : code==2 ? @"lowPower" : code==3 ? @"fullPower" : inGlobal;
-    INDiagValue("desiredMode",INCode(target));
+    
     INSubmit(target);
 }
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
-    INDiagValue("heartbeat",time(NULL));
+    
     unsigned code = 0;
     @try {
         INReload();
         if (!inGlobal) return;
-        INDiagValue("defaultMode",INCode(inGlobal));
+        
         if (![inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
             ![inPrefs[INCustomCPUEnabledKey] boolValue]) { INPublish(0); return; }
         BOOL known = NO;

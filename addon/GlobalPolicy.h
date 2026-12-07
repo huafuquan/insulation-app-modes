@@ -1,6 +1,5 @@
 #pragma once
 #import "CustomCPUPreferences.h"
-#import "DiagnosticState.h"
 #import <CoreFoundation/CoreFoundation.h>
 // Observer owns this coordinator on SpringBoard main queue. UI never writes state.
 static NSString *INGlobalPath(void) {
@@ -22,12 +21,12 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
  if (!state && [[NSFileManager defaultManager] fileExistsAtPath:INStatePath()]) return NO;
  NSString *saved=state[@"defaultMode"];
  BOOL enabled=[prefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [prefs[INCustomCPUEnabledKey] boolValue];
- if (!INCustomCPUValidMode(saved) && !enabled && !INCustomCPUValidMode(prefs[@"defaultMode"])) return NO;
+ if (!INCustomCPUValidMode(saved) && !enabled && !INCustomCPUValidMode(prefs[@"homeCPUMode"])) return NO;
  if (!INCustomCPUValidMode(saved)) {
   saved=INReadDictionary(INGlobalPath())[@"thermalPowerMode"];
   if (!INCustomCPUValidMode(saved)) return NO;
  }
- NSString *request=prefs[@"defaultMode"];
+ NSString *request=prefs[@"homeCPUMode"];
  if (INCustomCPUValidMode(request)) saved=request;
  if (![state[@"defaultMode"] isEqual:saved]) {
   if (![@{@"defaultMode":saved} writeToFile:INStatePath() atomically:YES]) return NO;
@@ -38,24 +37,24 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
 // Extend validation to original off mode. Always fresh merge one key and read back.
 static BOOL INWriteGlobal(NSString *target) {
  NSDictionary *fresh=INReadDictionary(INGlobalPath());
- if (!fresh || !INCustomCPUValidMode(target)) { INDiagValue("writeStatus",1);return NO; }
+ if (!fresh || !INCustomCPUValidMode(target)) { return NO; }
  NSMutableDictionary *merged=[fresh mutableCopy];merged[@"thermalPowerMode"]=target;
- if (![merged writeToFile:INGlobalPath() atomically:YES]) { INDiagValue("writeStatus",2);return NO; }
- if (![INReadDictionary(INGlobalPath())[@"thermalPowerMode"] isEqual:target]) { INDiagValue("writeStatus",3);return NO; }
- INDiagValue("writeStatus",0);
+ if (![merged writeToFile:INGlobalPath() atomically:YES]) { return NO; }
+ if (![INReadDictionary(INGlobalPath())[@"thermalPowerMode"] isEqual:target]) { return NO; }
+ 
  int token=NOTIFY_TOKEN_INVALID;uint32_t status=notify_register_check("com.doimty.insulation.runtimeState",&token);
  if (status==NOTIFY_STATUS_OK) {
   status=notify_set_state(token,0x494e535500000000ULL);
   uint32_t posted=notify_post("com.doimty.insulation.runtimeState");
   if (status==NOTIFY_STATUS_OK)status=posted;notify_cancel(token);
  }
- INDiagValue("notifyStatus",status);
+ 
  // On libnotify failure retry before sending the restart chain (avoid repeated restarts).
  if (status!=NOTIFY_STATUS_OK)return NO;
  CFNotificationCenterRef center=CFNotificationCenterGetDarwinNotifyCenter();
  CFNotificationCenterPostNotification(center,CFSTR("com.doimty.insulation-executePuppetEvent"),NULL,NULL,true);
  CFNotificationCenterPostNotification(center,CFSTR("com.doimty.insulation-restartThermalMonitor"),NULL,NULL,true);
- INDiagValue("submittedAt",time(NULL));return YES; // CF API has no ACK.
+ return YES; // CF API has no ACK.
 }
 static void INSubmit(NSString *target) {
  if (!inCaptured || !INCustomCPUValidMode(target))return;
@@ -74,6 +73,6 @@ static void INSubmit(NSString *target) {
   inLastAttempt=now;
   if (INWriteGlobal(wanted)) {inLastCommitted=wanted;inFailures=0;}
   else if(inFailures<8)++inFailures;
-  INDiagValue("failures",inFailures);
+  
  });
 }

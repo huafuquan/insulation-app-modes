@@ -12,9 +12,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for f in UI.m CustomCPUPreferences.h GlobalPolicy.h DiagnosticState.h Observer.mm; do test -s "addon/$f"; done
+          for f in UI.m CustomCPUPreferences.h GlobalPolicy.h Observer.mm; do test -s "addon/$f"; done
           sha256sum -c vendor/SHA256SUMS
           mkdir -p out
+          python3 tests/test_a7.py 2>&1 | tee out/tests.log
           python3 tests/test_global.py 2>&1 | tee out/tests.log
           python3 tests/test_policy.py | tee -a out/tests.log
           python3 tests/test_ui_lifecycle.py 2>&1 | tee -a out/tests.log
@@ -66,17 +67,17 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           tar -xf compiled/package-tree-signed.tar
-          dpkg-deb --root-owner-group -Zxz --build stage dist/io.github.huafuquan.insulation-appmodes_0.1.43.3+appmode6_iphoneos-arm64e.deb 2>&1 | tee dist/package.log
+          dpkg-deb --root-owner-group -Zxz --build stage dist/io.github.huafuquan.insulation-appmodes_0.1.43.3+appmode7_iphoneos-arm64e.deb 2>&1 | tee dist/package.log
           dpkg-deb -c dist/*.deb | tee dist/contents.log
           dpkg-deb -I dist/*.deb | tee dist/control.log
           git archive --format=tar.gz -o dist/insulation-app-modes-source.tar.gz HEAD
           cp -a compiled/logs dist/
-          cp tools/DIAGNOSTICS.md tools/OBSERVER-COMPATIBILITY.md dist/
+          cp tools/OBSERVER-COMPATIBILITY.md dist/
           git rev-parse HEAD > dist/COMMIT.txt
           cp vendor/SHA256SUMS dist/VENDOR-SHA256SUMS.txt
           (cd dist && sha256sum *.deb *.tar.gz *.log *.md *.txt logs/* > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: insulation-appmode6-deb-source-verification
+          name: insulation-appmode7-deb-source-verification
           path: dist/
           retention-days: 30

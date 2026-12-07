@@ -34,29 +34,8 @@ for spec in 'UI.m:InsulationCustomCPUUI' 'Runtime.mm:InsulationAppModeRuntime' '
  xcrun lipo "out/dylibs/$name.dylib" -verify_arch arm64 arm64e
  codesign --verify --strict --verbose=2 "out/dylibs/$name.dylib"
 done
-# Extract with dpkg-deb on Linux first; that job carries the original tree across as tar.
 tar -xf input/package-tree.tar
 cp out/tests.log out/logs/tests.log
-PREF=stage/Library/PreferenceBundles/InsulationPrefs.bundle/InsulationPrefs
-CORE=stage/Library/MobileSubstrate/DynamicLibraries/insulation.dylib
-python3 tools/add_load.py "$PREF" "$PREF.patched" --dylib @loader_path/InsulationCustomCPUUI.dylib > out/logs/patch-prefs.json
-python3 tools/add_load.py "$CORE" "$CORE.patched" --dylib @loader_path/InsulationAppModeRuntime.dylib > out/logs/patch-runtime.json
-for bin in "$PREF" "$CORE"; do
- mv "$bin.patched" "$bin"
- codesign --force --sign - --timestamp=none "$bin"
- codesign --verify --strict --verbose=2 "$bin"
-done
-cp out/dylibs/InsulationCustomCPUUI.dylib stage/Library/PreferenceBundles/InsulationPrefs.bundle/
-cp out/dylibs/InsulationAppModeRuntime.dylib out/dylibs/InsulationAppModeObserver.dylib stage/Library/MobileSubstrate/DynamicLibraries/
-python3 - <<'PY'
-import plistlib
-from pathlib import Path
-p=Path('stage/Library/MobileSubstrate/DynamicLibraries/InsulationAppModeObserver.plist')
-p.write_bytes(plistlib.dumps({'Filter':{'Executables':['SpringBoard']}}))
-PY
-# codesign recognizes the preference main executable as a bundle and seals resources.
-# Reseal after adding the UI dylib, not before; otherwise it is an unsealed new resource.
-codesign --force --sign - --timestamp=none stage/Library/PreferenceBundles/InsulationPrefs.bundle
+python3 tools/package.py
 python3 tools/verify.py
-# tar preserves extracted modes and symlinks; never upload the tree as loose files.
 tar -cf out/package-tree-signed.tar stage

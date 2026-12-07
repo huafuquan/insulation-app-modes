@@ -1,10 +1,10 @@
-# Build and verification log inventory (outside deb)
+# Build and verification logs (outside addon deb)
 
-- `logs/build.log`: Apple clang toolchain and SDK metadata, compiler/linker diagnostics, ad-hoc signing checks.
-- `logs/patch-prefs.json`, `logs/patch-runtime.json`: original/patched Mach-O hash and load-command reports.
-- `logs/verify.json`: original versus patched architecture/dependency lists and addon architecture verification.
-- `logs/macho.txt`: lipo, otool and codesign verification output.
-- `package.log`, `contents.log`, `control.log`: Linux dpkg-deb construction, payload and metadata checks.
-- `SHA256SUMS`: checksums for delivered deb, source archive and all delivered logs.
+- `logs/build.log`: Apple clang / SDK metadata, compiler and linker diagnostics, ad-hoc signing checks.
+- `logs/tests.log`: shared protocol, policy and UI lifecycle regressions.
+- `logs/verify.json`: standalone addon CPU subtype and dependency checks.
+- `logs/macho.txt`: lipo, otool and codesign checks for the three addon binaries.
+- `package.log`, `contents.log`, `control.log`: dpkg construction, payload and metadata.
+- `COMMIT.txt`: exact source commit; `SHA256SUMS`: delivered file hashes.
 
-No live device logs or device identifiers are collected. This is a cloud build, not an on-device functional verification. Generic visible-scene gating is capability checked but has not been validated on the target device. The addon selects the complete original off/lowPower/fullPower mode, not a CPU-only reimplementation.
+There are no original-binary patch operations. Original vendor is compatibility-test input only, not an addon payload. No device logs or identifiers are collected. No device access is performed. Cloud compilation, signatures and static verification do not prove device trust, injection, UI or runtime behavior.

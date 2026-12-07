@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
-import os,re,stat
+import plistlib,shutil,os
 from pathlib import Path
-p=Path('stage/DEBIAN/control'); s=p.read_text()
-assert re.search(r'^Version: 0\.1\.43\.3$',s,re.M)
-s=re.sub(r'^Version:.*$', 'Version: 0.1.43.3+appmode1',s,flags=re.M)
-kib=(sum(x.stat().st_size for x in Path('stage').rglob('*') if x.is_file() and not x.is_symlink())+1023)//1024
-s=re.sub(r'^Installed-Size:.*$',f'Installed-Size: {kib}',s,flags=re.M)
-p.write_text(s)
-assert Path('stage/usr/bin/ins').is_symlink() and os.readlink('stage/usr/bin/ins')=='insulationctl'
-for name in ['postinst','prerm','postrm']:
- p=Path('stage/DEBIAN')/name
- if p.exists():assert p.stat().st_mode & stat.S_IXUSR,name
-for bad in ['logs','verify.json','build.log','RUNTIME-PROTOCOL.md']:
- assert not list(Path('stage').rglob(bad)),bad+' must not enter deb'
-print('PASS: version, original control/scripts, symlink, executable modes; diagnostics excluded')
+stage=Path('stage'); dest=stage/'Library/MobileSubstrate/DynamicLibraries'
+if stage.exists(): shutil.rmtree(stage)
+dest.mkdir(parents=True)
+filters={'InsulationCustomCPUUI':{'Bundles':['com.apple.Preferences']},'InsulationAppModeRuntime':{'Executables':['thermalmonitord']},'InsulationAppModeObserver':{'Executables':['SpringBoard']}}
+for name,filt in filters.items():
+ shutil.copy2(Path('out/dylibs')/(name+'.dylib'),dest/(name+'.dylib'))
+ os.chmod(dest/(name+'.dylib'),0o755)
+ (dest/(name+'.plist')).write_bytes(plistlib.dumps({'Filter':filt}))
+control=stage/'DEBIAN'; control.mkdir()
+(control/'control').write_text('''Package: io.github.huafuquan.insulation-appmodes
+Name: Insulation App Modes Add-on
+Version: 0.1.43.3+appmode2
+Architecture: iphoneos-arm64e
+Maintainer: huafuquan
+Section: Tweaks
+Depends: firmware (>= 15.0), com.doimty.insulation (= 0.1.43.3), mobilesubstrate (>= 0.9.5000), preferenceloader
+Description: Independent application mode settings for the original Insulation package.
+ Original package files remain untouched. RootHide bootstrap is required.
+''')
+print('PASS: independent addon tree, three precise loader filters, no vendor binaries or maintainer scripts')

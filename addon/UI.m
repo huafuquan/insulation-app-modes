@@ -218,11 +218,22 @@ static void INError(UIViewController *controller) {
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier;
 @end
 @implementation INCPUEntryCell
+// PSTableCell's three-argument initializer dynamically invokes the two-argument
+// initializer on self. Never route that initializer back to the three-argument one.
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
-    return [self initWithStyle:style reuseIdentifier:identifier specifier:nil];
+    if ((self = [super initWithStyle:style reuseIdentifier:identifier])) [self in_buildEntryViews];
+    return self;
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
     if ((self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) {
+        [self in_buildEntryViews];
+        [self refreshCellContentsWithSpecifier:specifier];
+    }
+    return self;
+}
+- (void)in_buildEntryViews {
+    // Both supported superclass initializer paths converge here exactly once.
+    if (self.toggle) return;
         self.selectionStyle = UITableViewCellSelectionStyleNone; self.backgroundColor = UIColor.clearColor;
         UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO; card.backgroundColor = [UIColor.secondarySystemGroupedBackgroundColor colorWithAlphaComponent:0.94]; card.layer.cornerRadius = 20; card.layer.cornerCurve = kCACornerCurveContinuous;
         card.layer.borderWidth = 0.5; card.layer.borderColor = [INPink() colorWithAlphaComponent:0.18].CGColor;
@@ -236,8 +247,6 @@ static void INError(UIViewController *controller) {
         [self.openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
         [NSLayoutConstraint activateConstraints:@[[card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16], [card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16], [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4], [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4], [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
-        [self refreshCellContentsWithSpecifier:specifier];
-    } return self;
 }
 - (UIViewController *)owner {
     UIResponder *responder = self;
@@ -334,6 +343,16 @@ static void INImageAdded(__unused const struct mach_header *header, __unused int
     INScheduleInstall();
 }
 __attribute__((constructor)) static void INCustomCPUUIStart(void) {
+    // dyld's add-image callback precedes Objective-C class registration, while
+    // its queued retry may run only AFTER the first controller cached specifiers.
+    // NSBundleDidLoadNotification is outside the dyld lock, after registration,
+    // and is posted synchronously before the preference bundle loader returns.
+    static __attribute__((unused)) id bundleObserver;
+    bundleObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        if (NSThread.isMainThread && InsulationInstallCustomCPUUI())
+            __atomic_store_n(&INInstallComplete, 1, __ATOMIC_RELEASE);
+        else INScheduleInstall();
+    }];
     _dyld_register_func_for_add_image(INImageAdded);
     INScheduleInstall();
 }

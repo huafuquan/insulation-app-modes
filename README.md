@@ -1,37 +1,31 @@
-# Insulation application modes
+# Insulation application modes — independent add-on
 
-Add-on project for the user-provided Insulation package, retaining its original functionality and package layout. Target package version: `0.1.43.3+appmode1`.
+Package: `io.github.huafuquan.insulation-appmodes`, version `0.1.43.3+appmode2`, RootHide (`iphoneos-arm64e`). Requires the **unmodified original** `com.doimty.insulation (= 0.1.43.3)` and the bootstrap's compatible `mobilesubstrate` loader / PreferenceLoader.
 
-## Status
+`appmode2` fixes settings-card recursive initialization and first-load entry installation. Original runtime mode policy and Observer behavior are retained: select the complete original off / lowPower / fullPower mode, not CPU-only. Temporary runtime choices remain in memory; unknown scene capability falls back to the global mode.
 
-UI, Runtime, Observer and pinned original-binary manifest are integrated for a manually dispatched cloud build. There is deliberately no push-triggered build. This addon automatically selects the **complete original off / lowPower / fullPower mode**, preserving its other original switches; it is **not CPU-only**. Runtime makes an in-memory preference view only and never persists temporary mode changes. Generic foreground-visible scene gating is capability checked and fails back to the global mode, but **has not been validated on the target device**. Cloud compilation and package verification do not establish on-device functionality.
+## Independent loading
 
-## Original binary provenance and rights
+Only three addon dylibs and their precise loader plists are installed under `Library/MobileSubstrate/DynamicLibraries` in the RootHide package tree:
 
-Vendor input: `vendor/com.doimty.insulation_0.1.43.3_iphoneos-arm64e.deb`, supplied by the requesting user, who authorized modification and publication for this project.
+- UI: Preferences (`com.apple.Preferences`); waits for the original preferences bundle classes before installing hooks.
+- Runtime: `thermalmonitord`; waits for and validates the original binary UUID/code and original dictionary hook before chaining.
+- Observer: `SpringBoard`; capability-checked visible-application monitoring.
 
-Original Debian metadata credits **be-huge & doimty** as Author and **doimty** as Maintainer. Those fields, package identifier, dependencies, conflicts, replacement/provides fields, maintainer scripts, unmodified binaries and resources are retained. No upstream source license or redistribution grant has been verified. This repository does not claim that the upstream authors granted an open-source license; no license is assigned to their binaries. User authorization is not a representation of upstream licensing rights.
+**No original binary, preference bundle, executable, script or resource is copied into the addon deb. No original installed path is replaced, patched or re-signed.** RootHide loader trust registration and actual injection require device-side verification; cloud checks do not prove them.
 
-Vendor SHA256: `0f91cecc05b7d80e9e7ac6bf50f0cbba05d81640d4b3400c3ff58bda02922a29`.
+## Upgrade / removal
 
-## Build
+If an earlier integrated `com.doimty.insulation` appmode1 package is installed, first restore/reinstall the unmodified original `0.1.43.3` package through the package manager. Do not keep its patched binaries alongside this standalone addon. Then install this add-on using the package manager so dependencies are enforced. This is not an in-place replacement of the original package. Removing the add-on removes only its six files and leaves the original package installed; preferences are not deleted. No automated device access or install is performed here.
 
-Manually dispatch `.github/workflows/build.yml` after all source files are complete:
+## Cloud build and checks
 
-1. Ubuntu uses `dpkg-deb` to extract the original tree, original permissions, symlink `/usr/bin/ins -> insulationctl` and control scripts, transporting the tree as tar.
-2. `macos-15` uses Apple clang, targets arm64 and arm64e independently, then Apple lipo makes genuine fat dylibs. SDK is sparsely checked out from `theos/sdks` commit `0222fd5413cf4b9af096f37b4621afa2688572f7`, directory `iPhoneOS16.5.sdk` (actual SDK metadata expected 16.4). No Theos toolchain is used.
-3. Original preference executable gains `@loader_path/InsulationCustomCPUUI.dylib`; original `insulation.dylib` gains `@loader_path/InsulationAppModeRuntime.dylib`. Original dependency paths, including roothide paths, are not rewritten. Observer is separately injected into SpringBoard using its own filter plist. Mach-O patching fails closed if header padding is insufficient. Changed binaries are ad-hoc signed with Apple codesign, and signatures verified. This is not App Store/developer signing.
-4. Verification checks all original architectures and dependencies, original untouched bytes, file modes and symlinks, and the two real addon architecture subtypes. Linux repackages with `dpkg-deb --root-owner-group`; only version and Installed-Size change in control metadata.
+Manually dispatch `.github/workflows/build.yml`. Ubuntu verifies the pinned vendor checksum and runs policy tests. macOS Apple clang compiles genuine arm64 and arm64e slices using the pinned SDK commit `0222fd5413cf4b9af096f37b4621afa2688572f7`; lipo combines and codesign ad-hoc signs the addon dylibs. Verification checks architecture, signatures, precise filters and absence of original-path collisions. Ubuntu packages the addon only, with no maintainer scripts.
 
-Download `insulation-appmode1-deb-source-verification`: `.deb`, `git archive` source archive (including unchanged vendor), `SHA256SUMS`, build/verification/package logs. Logs and diagnostic notes never enter the deb. macOS logs are uploaded even on build failure. No SSH/device access is performed by this workflow.
+Artifact `insulation-appmode2-deb-source-verification` contains the deb, exact-commit source archive, checksums and build/verification logs. Vendor is a fixed compatibility-test input in the repository/source archive only, never a payload of the addon deb. Build artifacts expire according to GitHub retention settings.
 
-## Integration checklist
+## Provenance and limitations
 
-- Keep publication allowlist synchronized with any new source headers.
-- Runtime uses Objective-C IMP chaining after UUID/text-hash validation of the supplied original binary; no Theos or Substrate linkage is required.
-- Observer runs in SpringBoard and dynamically loads the AXFrontBoardUtils visibility category when needed.
-- Review cloud run logs for SDK/compiler, signing and verification results. See `tools/DIAGNOSTICS.md` for the log inventory.
-- Before deployment, validate protocol, immediate disable, global restoration, and generic visible-scene behavior on the target device. Unknown capabilities must fall back to global mode.
-- Thermal management changes can affect device temperature, stability and battery. Test conservatively and provide a reliable disable/uninstall path.
+The user supplied and authorized use/publication of `vendor/com.doimty.insulation_0.1.43.3_iphoneos-arm64e.deb`; its SHA256 is `0f91cecc05b7d80e9e7ac6bf50f0cbba05d81640d4b3400c3ff58bda02922a29`. Original authors are **be-huge & doimty**, maintainer **doimty**. No upstream redistribution grant or open-source license has been verified; no license is assigned to their binaries and user authorization does not establish upstream rights.
 
-Public content is explicitly allowlisted: addon source/headers, build tools, this README, workflow, vendor deb and its checksum. No device logs, SSH addresses, credentials, historical working files or local compiler outputs are published.
+Cloud/static verification is **not on-device validation**. UI entry, injection, trust, scene handling, immediate disable and restoration still need conservative device testing. Thermal settings can affect temperature, stability and battery. Public sources exclude crash logs, device identifiers, credentials and personal device paths.

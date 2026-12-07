@@ -10,7 +10,7 @@ for line in manifest.splitlines():
  vals=[int(x,0) for x in re.findall(r'0x[0-9a-f]+|\b[02]\b',line)]
  rows.append(vals)
 assert len(rows)==2
-for rel in ['pristine/Library/MobileSubstrate/DynamicLibraries/insulation.dylib','stage/Library/MobileSubstrate/DynamicLibraries/insulation.dylib']:
+for rel in ['pristine/Library/MobileSubstrate/DynamicLibraries/insulation.dylib']:
  b=(root/rel).read_bytes()
  for off,size,cpu,sub,align in slices(b):
   s=b[off:off+size]; sub=struct.unpack_from('<I',s,8)[0]&0xffffff

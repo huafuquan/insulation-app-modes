@@ -18,6 +18,7 @@ jobs:
           cc -I. tests/test_shared.c -o /tmp/test-shared
           /tmp/test-shared | tee out/tests.log
           python3 tests/test_policy.py | tee -a out/tests.log
+          python3 tests/test_ui_lifecycle.py 2>&1 | tee -a out/tests.log
           dpkg-deb -x vendor/*.deb stage
           dpkg-deb -x vendor/*.deb pristine
           dpkg-deb -e vendor/*.deb control
@@ -65,11 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          tar -xf input/package-tree.tar control
           tar -xf compiled/package-tree-signed.tar
-          cp -a control stage/DEBIAN
-          python3 tools/package.py
-          dpkg-deb --root-owner-group -Zxz --build stage dist/com.doimty.insulation_0.1.43.3+appmode1_iphoneos-arm64e.deb 2>&1 | tee dist/package.log
+          dpkg-deb --root-owner-group -Zxz --build stage dist/io.github.huafuquan.insulation-appmodes_0.1.43.3+appmode2_iphoneos-arm64e.deb 2>&1 | tee dist/package.log
           dpkg-deb -c dist/*.deb | tee dist/contents.log
           dpkg-deb -I dist/*.deb | tee dist/control.log
           git archive --format=tar.gz -o dist/insulation-app-modes-source.tar.gz HEAD
@@ -80,6 +78,6 @@ jobs:
           (cd dist && sha256sum *.deb *.tar.gz *.log *.md *.txt logs/* > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: insulation-appmode1-deb-source-verification
+          name: insulation-appmode2-deb-source-verification
           path: dist/
           retention-days: 30

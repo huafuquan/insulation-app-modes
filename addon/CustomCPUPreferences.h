@@ -62,7 +62,7 @@ static inline BOOL INChargingRestoresDefault(NSDictionary *prefs, UIDeviceBatter
         (state == UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull);
 }
 // Higher priority rules only. nil means continue to app/default arbitration.
-static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL connectedCall, float level) {
+static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL connectedCall, float level, BOOL skipLow, BOOL skipHigh) {
     if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;
     id callMode = prefs[INCallModeKey];
     if (connectedCall && INCustomCPUValidMode(callMode)) return callMode;
@@ -71,13 +71,12 @@ static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL co
     BOOL known = isfinite(level) && level >= 0 && level <= 1;
     NSInteger low = INRuleThreshold(prefs, INLowBatteryThresholdKey);
     id lowMode = prefs[INLowBatteryModeKey];
-    if (low > 0 && known && level <= (float)low / 100.0f && INCustomCPUValidMode(lowMode)) return lowMode;
+    if (low > 0 && !skipLow && known && level <= (float)low / 100.0f && INCustomCPUValidMode(lowMode)) return lowMode;
     NSInteger threshold = INBatteryThreshold(prefs);
     id mode = prefs[INBatteryModeKey];
-    // Compare in UIDevice's float domain: exact >=, without rounding a lower
-    // fractional level up to the threshold. Equal 0.70f compares equal to 70/100.f.
-    BOOL meets = isfinite(level) && level >= 0 && level <= 1 && level >= (float)threshold / 100.0f;
-    if (threshold > 0 && meets && INCustomCPUValidMode(mode)) return mode;
+    // High interval is strictly above threshold in UIDevice's float domain.
+    BOOL meets = isfinite(level) && level >= 0 && level <= 1 && level > (float)threshold / 100.0f;
+    if (threshold > 0 && !skipHigh && meets && INCustomCPUValidMode(mode)) return mode;
     return nil;
 }
 // Caller serializes UI writes on main thread. Always read fresh and merge, never replace

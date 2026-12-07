@@ -1,6 +1,6 @@
-# Insulation appmode11
+# Insulation appmode13
 
-Independent `io.github.huafuquan.insulation-appmodes` version `0.1.43.3+appmode11`, requires original `com.doimty.insulation (= 0.1.43.3)` and RootHide mobilesubstrate/PreferenceLoader. Only two addon dylibs and two precise filters; original package untouched. No maintainer scripts or diagnostics.
+Independent `io.github.huafuquan.insulation-appmodes` version `0.1.43.3+appmode13`, requires original `com.doimty.insulation (= 0.1.43.3)` and RootHide mobilesubstrate/PreferenceLoader. Only two addon dylibs and two precise filters; original package untouched. No maintainer scripts or diagnostics.
 
 ## Rules and default
 
@@ -40,10 +40,12 @@ CXCallObserver and its weak delegate are owned for SpringBoard process lifetime;
 
 Tests are source-bound models and static freeze checks, not UIKit screenshot or telephony-device acceptance. Three supplied reference images were OCR-checked locally, not visually asserted; no images, OCR, device paths, logs, credentials or local compiler wrappers are in the public source allowlist.
 
-## appmode11 UI-only delta from a10
+## appmode13 UI-only delta from a10
 
-The preceding behavior description is inherited unchanged from a10. Only entry surfaces and app bulk-control appearance change: both entry labels lose their arrow characters, use centered content/text alignment, zero content/title/image insets, no image, equal-width columns and symmetric 6pt stack margins (each rounded surface is 6pt narrower). Existing >=44pt entry heights, semantic tile-derived backgrounds/corners, trait refresh and rotation layout remain. Entry/group specifier IDs advance to appmode11 without changing preferences keys or defaults.
+The preceding behavior description is inherited unchanged from a10. Only entry surfaces and app bulk-control appearance change: both entry labels lose their arrow characters, use centered content/text alignment, zero content/title/image insets, no image, equal-width columns and symmetric 6pt stack margins (each rounded surface is 6pt narrower). Existing >=44pt entry heights, semantic tile-derived backgrounds/corners, trait refresh and rotation layout remain. Entry/group specifier IDs advance to appmode13 without changing preferences keys or defaults.
 
 All four app bulk buttons use INBulkButton, with an explicit centered 16pt image box, real 8pt image/title separation and remaining-width title fitting. Minimum 44pt targets remain, equal columns stay parallel, and only the clear glyph changes to xmark.circle.fill. Row mode buttons are not converted. No callback, save operation, preference/default, rule/priority, charging, call detection, execution-chain or other page code changes.
 
 `python3 tests/test_a11.py` reverses the explicit UI delta and hashes every addon source against a10, executes all six original regression suites against that byte-identical reconstruction, then tests a11-specific source contracts and narrow/landscape geometry models from 320pt to 1024pt. This is source/model testing, not native UIKit rendering or device runtime acceptance. Reference screenshots were checked using Apple Vision OCR and source structure, not claimed as direct visual inspection. Real macOS compilation, signing, downloaded-deb and source/hash verification are separate cloud delivery checks.
+
+Appmode13: explicit manual revision suppresses each currently matching battery rule until observed exit. High uses >; low uses <=. Unknown battery retains suppression without generating new suppression. Rule edits/disable reset their own interval; both overlapping matching rules are suppressed. Persistent baseline and interval state survive SpringBoard restart. No Helper update needed (drawer77 manual-intent-v1).

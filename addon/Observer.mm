@@ -7,6 +7,7 @@
 #import <dlfcn.h>
 #import "CustomCPUPreferences.h"
 #import "GlobalPolicy.h"
+#import "BatteryManual.h"
 #include <string.h>
 
 // Public SDK CXCallObserver/CXCall only. Ringing/dialing does not count;
@@ -131,6 +132,7 @@ static void INEvaluate(void) {
     @try {
         INInstallManualCC();
         INReload();
+        INBatteryUpdate(inPrefs, UIDevice.currentDevice.batteryLevel);
         BOOL enabled=[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue];
         BOOL release=inDidEvaluate && inWasEnabled && !enabled;
         inDidEvaluate=YES; inWasEnabled=enabled;
@@ -149,7 +151,7 @@ static void INEvaluate(void) {
         BOOL known = NO;
         id lock = INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
         BOOL locked = INFlag(lock,@"isUILocked",&known);
-        NSString *rule = INRuleOverride(inPrefs, known && locked, inCallState.known && inCallState.connected, UIDevice.currentDevice.batteryLevel);
+        NSString *rule = INRuleOverride(inPrefs, known && locked, inCallState.known && inCallState.connected, UIDevice.currentDevice.batteryLevel, inBatteryCycle.low, inBatteryCycle.high);
         // App rules outrank other rules only with verified unlocked visibility.
         if (!known || locked) { INPublish(INCode(rule)); return; }
         id manager = INGet(NSClassFromString(@"FBSceneManager"),@"sharedInstance");
@@ -220,6 +222,7 @@ static void INQueueEvaluation(void) {
 }
 __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
+    INBatteryStart();
     dispatch_async(dispatch_get_main_queue(),^{
         INLoadVisibilityCategory();
         inCallState = [INCallState new];

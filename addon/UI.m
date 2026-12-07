@@ -415,7 +415,7 @@ static char INEntryToggleKey;
     NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INCallModeKey : ruleRow == 2 ? INBatteryModeKey : INLowBatteryModeKey;
     NSString *thresholdKey = ruleRow == 3 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于/等于" : @"高于/等于", (long)INRuleThreshold(prefs, thresholdKey)];
+    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于/等于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
     cell.ruleTitle.accessibilityHint = ruleRow < 2 ? @"未选模式时禁用" : @"点击编辑电量阈值";

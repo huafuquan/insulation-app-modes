@@ -17,6 +17,7 @@ test -f "$SDK/SDKSettings.plist"
 echo "SDK directory is named 16.5; SDK metadata is authoritative (expected 16.4)."
 plutil -p "$SDK/SDKSettings.plist"
 xcrun clang --version
+python3 tests/test_manual_native.py
 for spec in 'UI.m:InsulationCustomCPUUI' 'Observer.mm:InsulationAppModeObserver'; do
  src=${spec%%:*}; name=${spec#*:}
  for arch in arm64 arm64e; do

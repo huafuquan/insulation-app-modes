@@ -70,6 +70,7 @@ static void INSubmit(NSString *target) {
  // Latest-only coalescing; one owning queue and bounded backoff for failed writes.
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
   inCommitQueued=NO;NSString *wanted=inPending;
+  if ([wanted isEqual:inDefault]) { INPrepareDefault(INCustomCPURead()); wanted=inDefault; }
   if (!INCustomCPUValidMode(wanted)) return;
   NSTimeInterval now=NSDate.date.timeIntervalSince1970;
   if (inFailures && now-inLastAttempt<MIN(30.0,(double)(1u<<MIN(inFailures,4u)) ))return;

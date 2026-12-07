@@ -246,10 +246,13 @@ static void INError(UIViewController *controller) {
         self.openButton = [UIButton buttonWithType:UIButtonTypeSystem]; self.openButton.tintColor = INPink(); self.openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; self.openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
         [self.openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [self.openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
         [self.openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        UIButton *defaults=[UIButton buttonWithType:UIButtonTypeSystem];
+        [defaults setTitle:@"设置恢复默认模式" forState:UIControlStateNormal];
+        [defaults addTarget:self action:@selector(chooseDefault) forControlEvents:UIControlEventTouchUpInside];
         UIButton *diagnostic=[UIButton buttonWithType:UIButtonTypeSystem];
         [diagnostic setTitle:@"复制诊断信息" forState:UIControlStateNormal];
         [diagnostic addTarget:self action:@selector(copyDiagnostic) forControlEvents:UIControlEventTouchUpInside];
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton, diagnostic]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton, defaults, diagnostic]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
         [NSLayoutConstraint activateConstraints:@[[card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16], [card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16], [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4], [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4], [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
 }
 - (UIViewController *)owner {
@@ -262,11 +265,22 @@ static void INError(UIViewController *controller) {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
 }
+- (void)chooseDefault {
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"恢复默认模式" message:@"桌面、锁屏、未配置应用或禁用时恢复此模式。首次自动捕获原全局；自动切换不会覆盖默认。" preferredStyle:UIAlertControllerStyleAlert];
+    NSArray *modes=@[@"off",@"lowPower",@"fullPower"], *titles=@[@"原生温控",@"低功耗",@"全性能"];
+    for (NSUInteger i=0;i<3;i++) {
+        NSString *mode=modes[i];
+        [a addAction:[UIAlertAction actionWithTitle:titles[i] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+            if (!INCustomCPUUpdate(^(NSMutableDictionary *p){p[@"defaultMode"]=mode;}))INError([self owner]);
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [[self owner] presentViewController:a animated:YES completion:nil];
+}
 - (void)copyDiagnostic {
     UIPasteboard.generalPasteboard.string=INDiagReport();
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"诊断信息已复制" message:@"请直接粘贴发回。unknown 表示缺响应或过期；发送成功不代表策略执行。" preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-    [[self owner] presentViewController:a animated:YES completion:nil];
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"诊断信息已复制" message:@"直接粘贴发回；通知提交不等于硬件验收。" preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];[[self owner] presentViewController:a animated:YES completion:nil];
 }
 - (void)openApps {
     UIViewController *owner = [self owner]; if (!owner) return;

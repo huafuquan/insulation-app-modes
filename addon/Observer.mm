@@ -5,11 +5,9 @@
 #import <notify.h>
 #import <dlfcn.h>
 #import "CustomCPUPreferences.h"
-#import "SharedState.h"
-#import "DiagnosticState.h"
+#import "GlobalPolicy.h"
 #include <string.h>
 
-static int inStateToken = NOTIFY_TOKEN_INVALID;
 static dispatch_source_t inTimer;
 static NSDictionary *inPrefs;
 static NSString *inGlobal;
@@ -44,11 +42,10 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
 }
 static void INReload(void) {
     inPrefs = INCustomCPURead();
-    // Global file remains separate. Preserve the header's jbroot/path mapping.
-    NSString *path = [[INCustomCPUPlistPath() stringByDeletingLastPathComponent]
-        stringByAppendingPathComponent:@"com.doimty.insulation-prefs.plist"];
-    id mode = [NSDictionary dictionaryWithContentsOfFile:path][@"thermalPowerMode"];
-    inGlobal = INCustomCPUValidMode(mode) ? mode : @"off";
+    BOOL ready=INPrepareDefault(inPrefs);
+    INDiagValue("defaultReady",ready);
+    inGlobal=ready ? inDefault : nil;
+
 }
 static int INRank(NSString *mode) {
     return [mode isEqual:@"fullPower"] ? 3 : [mode isEqual:@"off"] ? 2 :
@@ -67,17 +64,18 @@ static NSString *INBundle(id scene) {
     return bundle;
 }
 static void INPublish(unsigned code) {
-    INDiagValue("observer","publishCode",code);
-    if (inStateToken == NOTIFY_TOKEN_INVALID) return;
-    if (notify_set_state(inStateToken,INRuntimePack((uint32_t)time(NULL),code)) == NOTIFY_STATUS_OK)
-        notify_post(IN_RUNTIME_NOTIFY);
+    NSString *target=code==1 ? @"off" : code==2 ? @"lowPower" : code==3 ? @"fullPower" : inGlobal;
+    INDiagValue("desiredMode",INCode(target));
+    INSubmit(target);
 }
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
-    INDiagValue("observer","heartbeat",time(NULL));
+    INDiagValue("heartbeat",time(NULL));
     unsigned code = 0;
     @try {
-        INReload(); // Includes original global prefs, whose notification is not assumed.
+        INReload();
+        if (!inGlobal) return;
+        INDiagValue("defaultMode",INCode(inGlobal));
         if (![inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
             ![inPrefs[INCustomCPUEnabledKey] boolValue]) { INPublish(0); return; }
         BOOL known = NO;
@@ -152,7 +150,6 @@ static void INQueueEvaluation(void) {
 __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
     dispatch_async(dispatch_get_main_queue(),^{
-        if (notify_register_check(IN_RUNTIME_NOTIFY,&inStateToken)!=NOTIFY_STATUS_OK) return;
         INLoadVisibilityCategory();
         int token;
         notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});

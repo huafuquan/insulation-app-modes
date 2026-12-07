@@ -2,7 +2,7 @@
 #import <dlfcn.h>
 #import <notify.h>
 
-// Shared by UI and runtime. Modes deliberately match original InsulationModeValues.
+// Shared by UI and Observer. Modes deliberately match original InsulationModeValues.
 // Missing bundle identifier = follow original global mode; enable flag does not erase modes.
 static NSString * const INCustomCPUEnabledKey = @"customCPUEnabled";
 static NSString * const INCustomCPUModesKey = @"customCPUModes";
@@ -36,7 +36,7 @@ static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSStri
     return INCustomCPUValidMode(mode) ? mode : nil;
 }
 // Caller serializes UI writes on main thread. Always read fresh and merge, never replace
-// with a cached dictionary. Runtime must only read this separate file. Original
+// with a cached dictionary. Observer owns its separate default-state file. Original
 // global CPU/display writers continue using insulation-prefs.plist without interference.
 static inline BOOL INCustomCPUUpdate(void (^mutation)(NSMutableDictionary *)) {
     @synchronized(NSProcessInfo.processInfo) {

@@ -40,17 +40,26 @@ static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSStri
 static NSString * const INLockModeKey = @"lockScreenMode";
 static NSString * const INBatteryModeKey = @"batteryMode";
 static NSString * const INBatteryThresholdKey = @"batteryThreshold";
-static inline NSInteger INBatteryThreshold(NSDictionary *prefs) {
-    id n = prefs[INBatteryThresholdKey];
+static NSString * const INLowBatteryModeKey = @"lowBatteryMode";
+static NSString * const INLowBatteryThresholdKey = @"lowBatteryThreshold";
+static inline NSInteger INRuleThreshold(NSDictionary *prefs, NSString *key) {
+    id n = prefs[key];
     if (![n isKindOfClass:NSNumber.class]) return 0;
     double d = [n doubleValue];
     return isfinite(d) && d >= 0 && d <= 100 && floor(d) == d ? (NSInteger)d : 0;
+}
+static inline NSInteger INBatteryThreshold(NSDictionary *prefs) {
+    return INRuleThreshold(prefs, INBatteryThresholdKey);
 }
 // Higher priority rules only. nil means continue to app/default arbitration.
 static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, float level) {
     if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;
     id lockMode = prefs[INLockModeKey];
     if (locked && INCustomCPUValidMode(lockMode)) return lockMode;
+    BOOL known = isfinite(level) && level >= 0 && level <= 1;
+    NSInteger low = INRuleThreshold(prefs, INLowBatteryThresholdKey);
+    id lowMode = prefs[INLowBatteryModeKey];
+    if (low > 0 && known && level <= (float)low / 100.0f && INCustomCPUValidMode(lowMode)) return lowMode;
     NSInteger threshold = INBatteryThreshold(prefs);
     id mode = prefs[INBatteryModeKey];
     // Compare in UIDevice's float domain: exact >=, without rounding a lower

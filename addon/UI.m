@@ -329,14 +329,14 @@ static char INEntryToggleKey;
     [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; (void)section; return 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; (void)section; return 3; }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     (void)tableView; (void)section;
-    return @"主页“温控自定义”统一管理应用和电量规则；关闭时保留选择。再次点击已选模式可取消。点击电量文字编辑 0–100% 整数，0% 不启动。优先级：已配置锁屏 > 达标电量 > 可见应用 > 主页 CPU 默认。锁屏不执行应用覆盖；未配置锁屏规则时仍可执行电量规则。";
+    return @"主页“温控自定义”统一管理应用和电量规则；关闭时保留选择。再次点击已选模式可取消。点击电量文字编辑 0–100% 整数，0% 不启动。优先级：已配置锁屏 > 低电量≤ > 高电量≥ > 可见应用 > 主页 CPU 默认。高低阈值独立；重叠时低电量优先。锁屏不执行应用覆盖；未配置锁屏规则时仍可执行电量规则。";
 }
-- (void)editThreshold {
+- (void)editThresholdForKey:(NSString *)thresholdKey {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"电量阈值" message:@"请输入 0–100 的整数；0% 不启动。" preferredStyle:UIAlertControllerStyleAlert];
-    [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.keyboardType = UIKeyboardTypeNumberPad; f.text = [NSString stringWithFormat:@"%ld", (long)INBatteryThreshold(INCustomCPURead())]; f.accessibilityLabel = @"电量阈值百分比"; }];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.keyboardType = UIKeyboardTypeNumberPad; f.text = [NSString stringWithFormat:@"%ld", (long)INRuleThreshold(INCustomCPURead(), thresholdKey)]; f.accessibilityLabel = @"电量阈值百分比"; }];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf = self;
     [a addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
@@ -347,23 +347,24 @@ static char INEntryToggleKey;
             [error addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
             [weakSelf presentViewController:error animated:YES completion:nil]; return;
         }
-        if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[INBatteryThresholdKey] = @(text.integerValue); })) INError(weakSelf);
+        if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[thresholdKey] = @(text.integerValue); })) INError(weakSelf);
         [weakSelf.tableView reloadData];
     }]];
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
-    NSString *key = path.row == 0 ? INLockModeKey : INBatteryModeKey;
+    NSString *key = path.row == 0 ? INLockModeKey : path.row == 1 ? INBatteryModeKey : INLowBatteryModeKey;
+    NSString *thresholdKey = path.row == 2 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = path.row == 0 ? @"锁屏自动开启" : [NSString stringWithFormat:@"电量高于/等于（%ld%%）开启", (long)INBatteryThreshold(prefs)];
+    NSString *title = path.row == 0 ? @"锁屏自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", path.row == 2 ? @"低于/等于" : @"高于/等于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
     cell.ruleTitle.accessibilityHint = path.row == 0 ? @"未选模式时禁用" : @"点击编辑电量阈值";
     cell.ruleTitle.enabled = path.row != 0;
     [cell showMode:prefs[key]];
     __weak typeof(self) weakSelf = self;
-    cell.onThreshold = path.row == 0 ? nil : ^{ [weakSelf editThreshold]; };
+    cell.onThreshold = path.row == 0 ? nil : ^{ [weakSelf editThresholdForKey:thresholdKey]; };
     cell.onMode = ^(NSInteger index){
         NSString *mode = INModes()[index];
         if (!INCustomCPUUpdate(^(NSMutableDictionary *p){

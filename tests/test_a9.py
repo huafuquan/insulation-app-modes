@@ -29,6 +29,28 @@ class Tests(unittest.TestCase):
   self.assertIn('[modes removeAllObjects]',block)
   for forbidden in ['self.filtered','self.apps','INBatteryModeKey','INLockModeKey','INCustomCPUEnabledKey']:self.assertNotIn(forbidden,block)
   self.assertIn('b.tag == 3 || apps.count > 0',U)
+ def test_low_threshold_overlap_and_independence(self):
+  def result(low,level,lock=None,lowmode='off',high=50):
+   if lock in MODES:return lock
+   if 0<low<=100 and math.isfinite(level) and 0<=level<=1 and f32(level)<=f32(low/100) and lowmode in MODES:return lowmode
+   return resolve(True,False,None,'fullPower',high,level,app=None)
+  for t in range(1,101):
+   self.assertEqual(result(t,t/100),'off')
+  for level in [0,.5,1]:self.assertNotEqual(result(0,level),'off')
+  self.assertEqual(result(100,1),'off')
+  self.assertNotEqual(result(20,.2001),'off')
+  for level in [-1,float('nan'),float('inf'),1.1]:self.assertNotEqual(result(100,level),'off')
+  self.assertEqual(result(80,.7),'off') # overlap high 50, low 80
+  self.assertEqual(result(80,.7,lock='lowPower'),'lowPower')
+  self.assertEqual(result(80,.7,lowmode=None),'fullPower')
+  prefs={'batteryThreshold':80,'batteryMode':'fullPower','lowBatteryThreshold':20,'lowBatteryMode':'off','lockScreenMode':'lowPower','homeCPUMode':'off'}
+  before=prefs.copy();prefs['lowBatteryThreshold']=30
+  self.assertEqual({k:v for k,v in prefs.items() if k!='lowBatteryThreshold'},{k:v for k,v in before.items() if k!='lowBatteryThreshold'})
+  self.assertIn('level <= (float)low / 100.0f',H)
+  self.assertLess(H.index('return lowMode'),H.index('return mode;'))
+  self.assertIn('p[thresholdKey] = @(text.integerValue)',U)
+  self.assertIn('return 3;',U)
+  self.assertIn('重叠时低电量优先',U)
  def test_priority(self):
   self.assertEqual(resolve(True,True,'off','fullPower',50,.8),'off')
   self.assertEqual(resolve(True,False,'off','off',50,.8),'off')

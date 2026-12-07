@@ -5,7 +5,7 @@ if sys.platform!='darwin':
  print('SKIP Foundation host execution outside macOS');sys.exit()
 s=r'''#import <Foundation/Foundation.h>
 #import "ManualIntent.h"
-#include <cassert>
+#include <assert.h>
 int main(){@autoreleasepool{
  NSString *d=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
  assert([[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil]);
@@ -15,7 +15,7 @@ int main(){@autoreleasepool{
  assert([INManualRead(d)[@"mode"] isEqual:@"lowPower"]);
  NSMutableDictionary *m=[INManualRead(d) mutableCopy];m[@"unrelated"]=@[@1,@2];[m writeToFile:p atomically:YES];
  assert(INManualWrite(d,@"fullPower",@"home"));
- assert([INManualRead(d)[@"unrelated"] isEqual:@[@1,@2]]);
+ assert(([INManualRead(d)[@"unrelated"] isEqual:@[@1,@2]]));
  assert(INManualWrite(d,@"off",@"original-cc"));
  assert([INManualRead(d)[@"mode"] isEqual:@"off"]);
  [@"corrupt" writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:nil];

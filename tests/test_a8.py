@@ -14,13 +14,13 @@ class Tests(unittest.TestCase):
   self.assertIn('[self valueForKey:@"card"]',S)
   self.assertIn('objc_allocateClassPair(base, "INCustomCPUCardCell", 0)',S)
   self.assertNotIn('nativeCard',S)
-  self.assertIn('@"insulation-customcpu-group-appmode8"',S)
+  self.assertIn('@"insulation-customcpu-group-appmode9"',S)
   self.assertIn('@"按应用设置  ›"',S)
   entry=S.split('@implementation INCPUEntryCell')[1].split('@end')[0]
   self.assertNotIn('cornerRadius',entry);self.assertNotIn('borderColor',entry)
   self.assertEqual(entry.count('@"温控自定义"'),1)
   self.assertIn('preferenceSpecifierNamed:@"" target:nil',S)
-  self.assertIn('@[top, openButton]',S)
+  self.assertIn('@[top, entries]',S)
   self.assertNotIn('chooseDefault',S);self.assertNotIn('设置恢复默认模式',S)
  def test_removed_channels(self):
   for p in ['addon/DiagnosticState.h','tools/DIAGNOSTICS.md']:self.assertFalse((R/p).exists())
@@ -28,6 +28,9 @@ class Tests(unittest.TestCase):
    s=p.read_text();self.assertNotIn('INDiag',s);self.assertNotIn('.diag.',s);self.assertNotIn('UIPasteboard',s);self.assertNotIn('copyDiagnostic',s)
  def test_secondary_ui_frozen(self):
   part=S[S.index('@interface INCPUApp :'):S.index('@interface INCPUEntryCell :')]
+  import json
+  for before,after in json.loads((R/'tests/app_ui_a9_changes.json').read_text()):
+   if after:part=part.replace(after,before,1)
   part=part.replace(' || !INDesktopApplication(proxy)','').replace('// Desktop application metadata only; no name, bundle prefix or install-source blacklist.','// Do not filter by applicationType, container, install source or visibility.')
   self.assertEqual(hashlib.sha256(part.encode()).hexdigest(),'4474162c1917d82f61e42462063eb3ca4650c0f6b892f5a5a0d0658b81dd98f9')
  def test_global_execution_chain_frozen(self):

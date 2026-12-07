@@ -81,6 +81,9 @@ static void INEvaluate(void) {
         BOOL known = NO;
         id lock = INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
         BOOL locked = INFlag(lock,@"isUILocked",&known);
+        NSString *rule = INRuleOverride(inPrefs, known && locked, UIDevice.currentDevice.batteryLevel);
+        if (rule) { INPublish(INCode(rule)); return; }
+        // No app override on lock or unknown lock state; battery can still apply.
         if (!known || locked) { INPublish(0); return; }
         id manager = INGet(NSClassFromString(@"FBSceneManager"),@"sharedInstance");
         SEL selector = NSSelectorFromString(@"enumerateScenesWithBlock:");
@@ -151,6 +154,11 @@ __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
     dispatch_async(dispatch_get_main_queue(),^{
         INLoadVisibilityCategory();
+        UIDevice.currentDevice.batteryMonitoringEnabled = YES;
+        for (NSNotificationName name in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
+                queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INQueueEvaluation();}];
+        }
         int token;
         notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
         // Known state-change hints, not a substitute for the bounded fallback poll.

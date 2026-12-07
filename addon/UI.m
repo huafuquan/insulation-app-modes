@@ -144,6 +144,12 @@ static BOOL INDesktopApplication(id proxy) {
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
     NSMutableArray *buttons = [NSMutableArray array];
     for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
+    UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INPink(); clear.layer.cornerRadius = 12;
+    [clear setTitle:@"全不选" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    clear.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @"清空所有应用模式，不受搜索影响；保留电量和锁屏规则";
+    [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [clear addTarget:self action:@selector(clearAllApps:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:clear];
+    for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }
     self.bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; self.bulk.distribution = UIStackViewDistributionFillEqually; self.bulk.spacing = 6;
     self.stateLabel = [UILabel new]; self.stateLabel.font = [UIFont systemFontOfSize:12]; self.stateLabel.textColor = UIColor.secondaryLabelColor; self.stateLabel.numberOfLines = 0; self.stateLabel.text = @"正在读取应用…";
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[self.bulk, self.stateLabel]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
@@ -156,7 +162,7 @@ static BOOL INDesktopApplication(id proxy) {
 - (void)loadApps {
     if (self.loading) return; self.loading = YES;
     self.navigationItem.rightBarButtonItem.enabled = NO;
-    for (UIButton *b in self.bulk.arrangedSubviews) b.enabled = NO;
+    for (UIButton *b in self.bulk.arrangedSubviews) b.enabled = b.tag == 3;
     self.stateLabel.text = @"正在读取所有应用…";
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -197,7 +203,7 @@ static BOOL INDesktopApplication(id proxy) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 INCPUAppsController *s = weakSelf; if (!s) return;
                 s.loading = NO; s.navigationItem.rightBarButtonItem.enabled = YES; s.apps = apps;
-                for (UIButton *b in s.bulk.arrangedSubviews) b.enabled = apps.count > 0;
+                for (UIButton *b in s.bulk.arrangedSubviews) b.enabled = b.tag == 3 || apps.count > 0;
                 s.stateLabel.text = failure ?: [NSString stringWithFormat:@"已读取 %lu 个应用 · 顶部按钮设置全部（不受搜索影响）。每行再次点击已选模式，取消并跟随全局。%@", (unsigned long)apps.count, [INCustomCPURead()[INCustomCPUEnabledKey] boolValue] ? @"" : @"\n温控自定义当前关闭，保存的选择仍会保留。"];
                 [s updateSearchResultsForSearchController:s.search]; [s.view setNeedsLayout];
             });
@@ -226,6 +232,13 @@ static BOOL INDesktopApplication(id proxy) {
     // Read the latest disk value inside the merge, not the cell's stale visual state.
     [self saveModes:^(NSMutableDictionary *modes) { NSString *mode = INModes()[index]; if ([modes[bid] isEqual:mode]) [modes removeObjectForKey:bid]; else modes[bid] = mode; }];
     for (INCPUAppCell *cell in self.tableView.visibleCells) if ([cell isKindOfClass:INCPUAppCell.class]) [cell showMode:self.modes[cell.representedID]];
+}
+- (void)clearAllApps:(UIButton *)sender {
+    (void)sender;
+    if ([self saveModes:^(NSMutableDictionary *modes) { [modes removeAllObjects]; }]) {
+        self.stateLabel.text = @"已清空全部应用覆盖。应用跟随默认；已启用的电量或锁屏规则仍有效。";
+    }
+    [self.tableView reloadData];
 }
 - (void)bulkTapped:(UIButton *)sender {
     if (self.loading || !self.apps.count || sender.tag < 0 || sender.tag >= 3) return;
@@ -256,6 +269,112 @@ static BOOL INDesktopApplication(id proxy) {
 - (void)reloadFromModel;
 @end
 static char INEntryToggleKey;
+// Same inset-grouped surface, 12pt row padding and original mode button factory.
+@interface INCPURuleCell : UITableViewCell
+@property(strong) UIButton *ruleTitle;
+@property(strong) NSArray<UIButton *> *buttons;
+@property(copy) void (^onMode)(NSInteger);
+@property(copy) void (^onThreshold)(void);
+- (void)showMode:(NSString *)mode;
+@end
+@implementation INCPURuleCell
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
+    if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _ruleTitle = [UIButton buttonWithType:UIButtonTypeSystem];
+        _ruleTitle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        _ruleTitle.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+        _ruleTitle.titleLabel.adjustsFontSizeToFitWidth = YES;
+        _ruleTitle.titleLabel.minimumScaleFactor = 0.65;
+        _ruleTitle.titleLabel.numberOfLines = 1;
+        [_ruleTitle setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+        [_ruleTitle.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [_ruleTitle.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
+        [_ruleTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        [_ruleTitle addTarget:self action:@selector(editThreshold) forControlEvents:UIControlEventTouchUpInside];
+        NSMutableArray *buttons = [NSMutableArray array];
+        for (NSInteger i=0; i<3; i++) {
+            UIButton *b = INButton(i, NO);
+            [b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+            [buttons addObject:b];
+        }
+        self.buttons = buttons;
+        UIStackView *modes = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+        modes.distribution = UIStackViewDistributionFillEqually; modes.spacing = 8;
+        [modes.widthAnchor constraintEqualToConstant:148].active = YES;
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_ruleTitle, modes]];
+        row.spacing = 6; row.alignment = UIStackViewAlignmentCenter; row.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[[row.leadingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.leadingAnchor], [row.trailingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.trailingAnchor], [row.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12], [row.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12]]];
+    } return self;
+}
+- (void)tapped:(UIButton *)sender { if (self.onMode) self.onMode(sender.tag); }
+- (void)editThreshold { if (self.onThreshold) self.onThreshold(); }
+- (void)showMode:(NSString *)mode {
+    for (UIButton *b in self.buttons) {
+        BOOL selected = [mode isEqual:INModes()[b.tag]];
+        b.backgroundColor = selected ? [INPink() colorWithAlphaComponent:0.20] : UIColor.tertiarySystemFillColor;
+        b.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+        b.accessibilityHint = selected ? @"再次点击取消此规则" : @"设置此规则的温控模式";
+    }
+}
+@end
+@interface INCPUBatteryController : UITableViewController
+@end
+@implementation INCPUBatteryController
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad]; self.title = @"按电量设置"; self.view.tintColor = INPink();
+    self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 68;
+    [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
+}
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; (void)section; return 2; }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    (void)tableView; (void)section;
+    return @"主页“温控自定义”统一管理应用和电量规则；关闭时保留选择。再次点击已选模式可取消。点击电量文字编辑 0–100% 整数，0% 不启动。优先级：已配置锁屏 > 达标电量 > 可见应用 > 主页 CPU 默认。锁屏不执行应用覆盖；未配置锁屏规则时仍可执行电量规则。";
+}
+- (void)editThreshold {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"电量阈值" message:@"请输入 0–100 的整数；0% 不启动。" preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.keyboardType = UIKeyboardTypeNumberPad; f.text = [NSString stringWithFormat:@"%ld", (long)INBatteryThreshold(INCustomCPURead())]; f.accessibilityLabel = @"电量阈值百分比"; }];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+        NSString *text = a.textFields.firstObject.text;
+        BOOL valid = text.length > 0 && text.length <= 3 && [text rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet]].location == NSNotFound && text.integerValue <= 100;
+        if (!valid) {
+            UIAlertController *error = [UIAlertController alertControllerWithTitle:@"阈值无效" message:@"仅接受 0–100 的整数；原阈值未更改。" preferredStyle:UIAlertControllerStyleAlert];
+            [error addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            [weakSelf presentViewController:error animated:YES completion:nil]; return;
+        }
+        if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[INBatteryThresholdKey] = @(text.integerValue); })) INError(weakSelf);
+        [weakSelf.tableView reloadData];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
+    NSString *key = path.row == 0 ? INLockModeKey : INBatteryModeKey;
+    NSDictionary *prefs = INCustomCPURead();
+    NSString *title = path.row == 0 ? @"锁屏自动开启" : [NSString stringWithFormat:@"电量高于/等于（%ld%%）开启", (long)INBatteryThreshold(prefs)];
+    [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
+    cell.ruleTitle.accessibilityLabel = title;
+    cell.ruleTitle.accessibilityHint = path.row == 0 ? @"未选模式时禁用" : @"点击编辑电量阈值";
+    cell.ruleTitle.enabled = path.row != 0;
+    [cell showMode:prefs[key]];
+    __weak typeof(self) weakSelf = self;
+    cell.onThreshold = path.row == 0 ? nil : ^{ [weakSelf editThreshold]; };
+    cell.onMode = ^(NSInteger index){
+        NSString *mode = INModes()[index];
+        if (!INCustomCPUUpdate(^(NSMutableDictionary *p){
+            if ([p[key] isEqual:mode]) [p removeObjectForKey:key]; else p[key] = mode;
+        })) INError(weakSelf);
+        [weakSelf.tableView reloadData];
+    };
+    return cell;
+}
+@end
+
 @implementation INCPUEntryCell
 - (UISwitch *)toggle { return objc_getAssociatedObject(self, &INEntryToggleKey); }
 - (void)setToggle:(UISwitch *)toggle { objc_setAssociatedObject(self, &INEntryToggleKey, toggle, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
@@ -268,7 +387,15 @@ static char INEntryToggleKey;
     UIButton *openButton = [UIButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     [openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
     [openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
+    UIButton *batteryButton = [UIButton buttonWithType:UIButtonTypeSystem]; batteryButton.tintColor = INPink(); batteryButton.titleLabel.font = openButton.titleLabel.font;
+    [batteryButton setTitle:@"按电量设置  ›" forState:UIControlStateNormal];
+    [batteryButton addTarget:self action:@selector(openBattery) forControlEvents:UIControlEventTouchUpInside];
+    [batteryButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    openButton.titleLabel.adjustsFontSizeToFitWidth = YES; batteryButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    openButton.titleLabel.minimumScaleFactor = 0.8; batteryButton.titleLabel.minimumScaleFactor = 0.8;
+    UIStackView *entries = [[UIStackView alloc] initWithArrangedSubviews:@[openButton, batteryButton]]; entries.spacing = 8; entries.distribution = UIStackViewDistributionFillEqually;
+    self.toggle.accessibilityHint = @"统一启用或停用应用和电量规则，保留所有选择";
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, entries]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
     [self reloadFromModel]; // PSTableCell may refresh before native setupContent.
 }
@@ -281,6 +408,10 @@ static char INEntryToggleKey;
 - (void)enabledChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
+}
+- (void)openBattery {
+    UIViewController *owner = [self owner];
+    if (owner.navigationController) [owner.navigationController pushViewController:[INCPUBatteryController new] animated:YES];
 }
 - (void)openApps {
     UIViewController *owner = [self owner]; if (!owner) return;
@@ -332,7 +463,7 @@ static void INSelectMode(id self, SEL selector, NSString *mode) {
 }
 static NSArray *(*INOriginalSpecifiers)(id, SEL);
 static CGFloat (*INOriginalHeight)(id, SEL, UITableView *, NSIndexPath *);
-static NSString * const INEntryID = @"insulation-customcpu-entry-appmode8";
+static NSString * const INEntryID = @"insulation-customcpu-entry-appmode9";
 static id INProperty(id specifier, NSString *key) {
     return [specifier respondsToSelector:@selector(propertyForKey:)] ? [specifier propertyForKey:key] : nil;
 }
@@ -360,7 +491,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     // system grouping/background behavior not owned by the original card.
     PSSpecifier *group = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:0 edit:Nil];
     if (!group) return original;
-    [group setProperty:@"insulation-customcpu-group-appmode8" forKey:@"id"];
+    [group setProperty:@"insulation-customcpu-group-appmode9" forKey:@"id"];
     NSMutableArray *updated = [original mutableCopy];
     [updated insertObjects:@[group, spec] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(modeIndex+1, 2)]];
     // Original specifiers at 0x4000 caches via valueForKey:/setValue:forKey: @"_specifiers".

@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <dlfcn.h>
 #import <notify.h>
+#include <math.h>
 
 // Shared by UI and Observer. Modes deliberately match original InsulationModeValues.
 // Missing bundle identifier = follow original global mode; enable flag does not erase modes.
@@ -34,6 +35,29 @@ static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSStri
     id modes = prefs[INCustomCPUModesKey];
     id mode = [modes isKindOfClass:NSDictionary.class] ? modes[bundleID] : nil;
     return INCustomCPUValidMode(mode) ? mode : nil;
+}
+// Optional modes: absence means disabled; off remains an explicit valid selection.
+static NSString * const INLockModeKey = @"lockScreenMode";
+static NSString * const INBatteryModeKey = @"batteryMode";
+static NSString * const INBatteryThresholdKey = @"batteryThreshold";
+static inline NSInteger INBatteryThreshold(NSDictionary *prefs) {
+    id n = prefs[INBatteryThresholdKey];
+    if (![n isKindOfClass:NSNumber.class]) return 0;
+    double d = [n doubleValue];
+    return isfinite(d) && d >= 0 && d <= 100 && floor(d) == d ? (NSInteger)d : 0;
+}
+// Higher priority rules only. nil means continue to app/default arbitration.
+static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, float level) {
+    if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;
+    id lockMode = prefs[INLockModeKey];
+    if (locked && INCustomCPUValidMode(lockMode)) return lockMode;
+    NSInteger threshold = INBatteryThreshold(prefs);
+    id mode = prefs[INBatteryModeKey];
+    // Compare in UIDevice's float domain: exact >=, without rounding a lower
+    // fractional level up to the threshold. Equal 0.70f compares equal to 70/100.f.
+    BOOL meets = isfinite(level) && level >= 0 && level <= 1 && level >= (float)threshold / 100.0f;
+    if (threshold > 0 && meets && INCustomCPUValidMode(mode)) return mode;
+    return nil;
 }
 // Caller serializes UI writes on main thread. Always read fresh and merge, never replace
 // with a cached dictionary. Observer owns its separate default-state file. Original

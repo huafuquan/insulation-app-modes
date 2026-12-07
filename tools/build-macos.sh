@@ -25,7 +25,7 @@ for spec in 'UI.m:InsulationCustomCPUUI' 'Runtime.mm:InsulationAppModeRuntime' '
   if [[ "$src" == UI.m ]]; then frameworks+=(-framework UIKit -framework QuartzCore -framework CoreGraphics -F"$SDK/System/Library/PrivateFrameworks" -framework Preferences); fi
   if [[ "$src" == Observer.mm ]]; then frameworks+=(-framework UIKit); fi
   xcrun "$driver" -target "$arch-apple-ios14.0" -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra \
-   "${extra[@]}" -dynamiclib "addon/$src" -o "out/dylibs/$name.$arch.dylib" \
+   ${extra[@]+"${extra[@]}"} -dynamiclib "addon/$src" -o "out/dylibs/$name.$arch.dylib" \
    -install_name "@loader_path/$name.dylib" -Wl,-headerpad,0x1000 \
    "${frameworks[@]}"
  done

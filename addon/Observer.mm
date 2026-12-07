@@ -7,6 +7,7 @@
 #import "CustomCPUPreferences.h"
 #import "SharedState.h"
 #import "Diagnostic.h"
+#import "DiagnosticState.h"
 #include <string.h>
 
 static int inStateToken = NOTIFY_TOKEN_INVALID;
@@ -52,6 +53,8 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
 static void INReload(void) {
     INDiagnosticPrefs(@"observer");
     inPrefs = INCustomCPURead();
+    INDiagValue("observer","configReadable",[[NSFileManager defaultManager] isReadableFileAtPath:INCustomCPUPlistPath()]);
+    INDiagValue("observer","enabled",[inPrefs[INCustomCPUEnabledKey] boolValue]);
     INDiagnosticState(2,[NSString stringWithFormat:@"observer enabled=%d",[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue]]);
     // Global file remains separate. Preserve the header's jbroot/path mapping.
     NSString *path = [[INCustomCPUPlistPath() stringByDeletingLastPathComponent]
@@ -76,10 +79,15 @@ static NSString *INBundle(id scene) {
     return bundle;
 }
 static void INPublish(unsigned code) {
+    INDiagValue("observer","heartbeat",time(NULL));
+    INDiagValue("observer","publishTime",time(NULL));
+    INDiagValue("observer","publishCode",code);
     if (inStateToken == NOTIFY_TOKEN_INVALID) { INDiagnosticState(4,@"publish invalid-token"); return; }
     int status=notify_set_state(inStateToken,INRuntimePack((uint32_t)time(NULL),code));
     int post=status==NOTIFY_STATUS_OK ? (int)notify_post(IN_RUNTIME_NOTIFY) : -1;
     INDiagnosticState(4,[NSString stringWithFormat:@"publish code=%u set=%d post=%d",code,status,post]);
+    INDiagValue("observer","publishSet",status);
+    INDiagValue("observer","publishPost",post);
 }
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
@@ -168,9 +176,11 @@ static void INQueueEvaluation(void) {
 }
 __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
-    os_log_with_type(OS_LOG_DEFAULT,OS_LOG_TYPE_DEFAULT,"InsulationAppModes appmode3 observer constructor reached (file init deferred)");
+    time_t constructorTime=time(NULL);
     dispatch_async(dispatch_get_main_queue(),^{
         INDiagnosticStart();
+        INDiagValue("observer","constructor",constructorTime);
+        INDiagValue("observer","initialized",time(NULL));
         INDiagnosticEmit(@"observer main-queue initialization reached");
         int status=notify_register_check(IN_RUNTIME_NOTIFY,&inStateToken);
         INDiagnosticEmit([NSString stringWithFormat:@"notify register publisher=%d",status]);

@@ -10,13 +10,15 @@ for counter in ['gHookCalls','gHookCaller','gHookPath','gHookReplacement']:
  assert '__atomic_fetch_add(&'+counter in hook
  assert '__atomic_load_n(&'+counter in r
 assert 'gDiagnosticTicks % 10' in r and 'gDiagnosticTicks % 30' in r
-assert 'gAttempts>=60' in r and 'install timeout=' in r
-assert '15*60' in d and '256*1024' in d
-assert 'O_NOFOLLOW' in d and 'st.st_uid!=geteuid()' in d
-assert 'jbroot_alloc' in d and '.jbroot/usr/lib/libroothide.dylib' in d
-start=d.split('static void INDiagnosticStart',1)[1].split('static void INDiagnosticPrefs',1)[0]
-assert 'InsulationPrefsPlistPath' not in re.sub(r'//[^\n]*','',start)
-assert 'raw-fallback' not in start
+assert 'gAttempts>=60' not in r
+assert 'gInstalled || gRejected' in r
+assert 'dispatch_get_main_queue()' not in r
+assert 'gRuntimeQueue' in r
+state=(root/'addon/DiagnosticState.h').read_text()
+assert 'tokens.count>=64' in state
+assert 'unknown (missing/stale)' in state
+assert 'notify_post OK means sent, NOT executed' in state
+assert 'open(' not in d and 'jbroot_alloc' not in d
 ax=o.split('static void INLoadVisibilityCategory',1)[1].split('static const char *INType',1)[0]
 for selector in ['accessibilitySceneIsForegroundVisible','accessibilitySceneBelongsToTheSystemApp','accessibilitySceneOwnerIsAUIApplication','accessibilityIsSceneOnMainScreen','accessibilityIsSceneOccluded']:
  assert selector in ax

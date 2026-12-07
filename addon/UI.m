@@ -5,6 +5,7 @@
 #import <objc/message.h>
 #import <mach-o/dyld.h>
 #import "CustomCPUPreferences.h"
+#import "DiagnosticState.h"
 
 // Private APIs guarded at each call. Preferences symbols resolved dynamically.
 @interface PSSpecifier : NSObject
@@ -23,20 +24,44 @@
 - (id)specifierAtIndexPath:(NSIndexPath *)path;
 @end
 static NSArray *INModes(void) { return @[@"off", @"lowPower", @"fullPower"]; }
-static NSArray *INTitles(void) { return @[@"原生温控", @"低电频率", @"防止降频"]; }
+
 // Binary applyIndex: arm64 array at 0x14e78 -> 0x14d40: applelogo, leaf.fill, bolt.fill.
 // All three glyphs preserve the original CPU mode icons.
-static NSArray *INGlyphs(void) { return @[@"applelogo", @"leaf.fill", @"bolt.fill"]; }
+
 static UIColor *INPink(void) { return [UIColor colorWithRed:0.68 green:0.42 blue:0.56 alpha:1.0]; }
-static UIButton *INButton(NSInteger index, BOOL text) {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    b.tag = index; b.tintColor = INPink(); b.layer.cornerRadius = 12;
-    [b setImage:[UIImage systemImageNamed:INGlyphs()[index]] forState:UIControlStateNormal];
-    if (text) { [b setTitle:INTitles()[index] forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; }
-    b.accessibilityLabel = INTitles()[index];
-    [b.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [b.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    return b;
+// Native classes and selectors verified in original arm64/arm64e metadata.
+// InsulationModeCardCell owns InsModeTile, glyph/title fonts, mode colors,
+// selected thumb, glass/shadow and trait-aware layout. Never invoke tileTapped:
+// (it writes original global preferences); replace only per-instance targets.
+static PSTableCell *INNativeModeCard(id target, SEL action, NSString *heading) {
+    Class cls=NSClassFromString(@"InsulationModeCardCell");
+    if (!cls) return nil;
+    PSTableCell *cell=[[cls alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil specifier:nil];
+    if (![cell respondsToSelector:NSSelectorFromString(@"tiles")] || ![cell respondsToSelector:NSSelectorFromString(@"applyIndex:")]) return nil;
+    UILabel *label=[cell valueForKey:@"headingLabel"]; label.text=heading;
+    for (UIControl *tile in [cell valueForKey:@"tiles"]) {
+        [tile removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+        [tile addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    }
+    cell.userInteractionEnabled=YES;
+    return cell;
+}
+static void INNativeSelect(PSTableCell *cell, NSString *mode) {
+    NSUInteger index=[INModes() indexOfObject:mode ?: @""];
+    BOOL selected=index!=NSNotFound;
+    ((void(*)(id,SEL,NSUInteger))objc_msgSend)(cell,NSSelectorFromString(@"setDisplayIndex:"),selected ? index : 0);
+    ((void(*)(id,SEL,NSUInteger))objc_msgSend)(cell,NSSelectorFromString(@"applyIndex:"),selected ? index : 0);
+    UIView *thumb=[cell valueForKey:@"thumb"]; thumb.hidden=!selected;
+    NSArray *tiles=[cell valueForKey:@"tiles"];
+    if (!selected && tiles.count==3) {
+        // Follow-global has no selected tile; retain native neutral typography.
+        UILabel *neutral=[tiles[1] valueForKey:@"titleLabel"];
+        for (UIControl *tile in tiles) {
+            UILabel *title=[tile valueForKey:@"titleLabel"]; title.textColor=neutral.textColor;
+            tile.accessibilityTraits=UIAccessibilityTraitButton;
+        }
+    }
+    [cell setNeedsLayout];
 }
 static void INError(UIViewController *controller) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"无法保存" message:@"偏好文件不可写或格式无效，原设置未覆盖。" preferredStyle:UIAlertControllerStyleAlert];
@@ -87,49 +112,52 @@ static BOOL INDesktopApplication(id proxy) {
 @property(strong) UIImageView *appIcon;
 @property(strong) UILabel *nameLabel;
 @property(strong) UILabel *idLabel;
-@property(strong) NSArray<UIButton *> *buttons;
+@property(strong) PSTableCell *nativeMode;
 @property(copy) NSString *representedID;
 @property(copy) void (^onMode)(NSString *, NSInteger);
 - (void)showMode:(NSString *)mode;
 @end
 @implementation INCPUAppCell
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
-    if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
-        self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _appIcon = [UIImageView new]; _appIcon.contentMode = UIViewContentModeScaleAspectFit; _appIcon.layer.cornerRadius = 10; _appIcon.clipsToBounds = YES;
-        [_appIcon.widthAnchor constraintEqualToConstant:40].active = YES;
-        [_appIcon.heightAnchor constraintEqualToConstant:40].active = YES;
-        _nameLabel = [UILabel new]; _nameLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium]; _nameLabel.numberOfLines = 1; _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        _idLabel = [UILabel new]; _idLabel.font = [UIFont systemFontOfSize:10]; _idLabel.textColor = UIColor.secondaryLabelColor; _idLabel.numberOfLines = 1; _idLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        [_nameLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        [_idLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _idLabel]]; labels.axis = UILayoutConstraintAxisVertical; labels.spacing = 3;
-        [labels.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
-        [labels setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[_appIcon, labels]]; identity.spacing = 6; identity.alignment = UIStackViewAlignmentCenter;
-        [identity setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        NSMutableArray *buttons = [NSMutableArray array];
-        for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, NO); [b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
-        _buttons = buttons;
-        UIStackView *modes = [[UIStackView alloc] initWithArrangedSubviews:buttons]; modes.distribution = UIStackViewDistributionFillEqually; modes.spacing = 8;
-        [modes.widthAnchor constraintEqualToConstant:148].active = YES;
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[identity, modes]]; stack.axis = UILayoutConstraintAxisHorizontal; stack.alignment = UIStackViewAlignmentCenter; stack.spacing = 6; stack.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.contentView addSubview:stack];
-        [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.leadingAnchor], [stack.trailingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.trailingAnchor], [stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12]]];
-    } return self;
+    if ((self=[super initWithStyle:style reuseIdentifier:identifier])) {
+        self.selectionStyle=UITableViewCellSelectionStyleNone;
+        self.backgroundColor=UIColor.clearColor;
+        self.backgroundConfiguration=[UIBackgroundConfiguration clearConfiguration];
+        self.nativeMode=INNativeModeCard(self,@selector(tapped:),@"");
+        if (self.nativeMode) {
+            self.nativeMode.translatesAutoresizingMaskIntoConstraints=NO;
+            [self.contentView addSubview:self.nativeMode];
+            [NSLayoutConstraint activateConstraints:@[[self.nativeMode.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],[self.nativeMode.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],[self.nativeMode.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],[self.nativeMode.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],[self.nativeMode.heightAnchor constraintEqualToConstant:164]]];
+            self.nameLabel=[self.nativeMode valueForKey:@"headingLabel"];
+            self.nameLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+            self.nameLabel.numberOfLines=1;
+        }
+        // Icon is an application identity, not a reimplemented mode glyph.
+        self.appIcon=[UIImageView new]; self.appIcon.contentMode=UIViewContentModeScaleAspectFit;
+        self.appIcon.layer.cornerRadius=7; self.appIcon.clipsToBounds=YES;
+        self.idLabel=[UILabel new]; self.idLabel.hidden=YES;
+    }
+    return self;
 }
-- (void)tapped:(UIButton *)sender { NSString *bid = self.representedID; if (bid.length && self.onMode) self.onMode(bid, sender.tag); }
+- (void)tapped:(UIControl *)sender { if (self.representedID.length && self.onMode) self.onMode(self.representedID,sender.tag); }
 - (void)showMode:(NSString *)mode {
-    for (UIButton *b in self.buttons) { BOOL selected = [mode isEqual:INModes()[b.tag]]; b.backgroundColor = selected ? [INPink() colorWithAlphaComponent:0.20] : UIColor.tertiarySystemFillColor; b.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0); b.accessibilityHint = selected ? @"再次点击取消，跟随全局模式" : @"设置此应用的温控模式"; }
+    if (self.nativeMode) INNativeSelect(self.nativeMode,mode);
+    self.nameLabel.accessibilityLabel=self.nameLabel.text;
+    if (self.appIcon.image && self.nameLabel && !self.nameLabel.attributedText.length) {
+        NSTextAttachment *attachment=[NSTextAttachment new]; attachment.image=self.appIcon.image; attachment.bounds=CGRectMake(0,-4,24,24);
+        NSMutableAttributedString *title=[[NSMutableAttributedString alloc] initWithAttributedString:[NSAttributedString attributedStringWithAttachment:attachment]];
+        [title appendAttributedString:[[NSAttributedString alloc] initWithString:[@"  " stringByAppendingString:self.nameLabel.text ?: @""]]];
+        self.nameLabel.attributedText=title;
+    }
 }
-- (void)prepareForReuse { [super prepareForReuse]; self.representedID = nil; self.onMode = nil; self.appIcon.image = nil; self.nameLabel.text = nil; self.idLabel.text = nil; [self showMode:nil]; }
+- (void)prepareForReuse { [super prepareForReuse]; self.representedID=nil; self.onMode=nil; self.appIcon.image=nil; self.nameLabel.attributedText=nil; self.nameLabel.text=nil; [self showMode:nil]; }
 @end
 
 @interface INCPUAppsController : UITableViewController <UISearchResultsUpdating>
 @property(strong) NSArray<INCPUApp *> *apps;
 @property(strong) NSArray<INCPUApp *> *filtered;
 @property(strong) UISearchController *search;
-@property(strong) UIStackView *bulk;
+@property(strong) PSTableCell *bulk;
 @property(strong) NSMutableDictionary *modes;
 @property(strong) UILabel *stateLabel;
 @property BOOL loading;
@@ -138,16 +166,22 @@ static BOOL INDesktopApplication(id proxy) {
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
     [super viewDidLoad]; self.title = @"按应用温控"; self.view.tintColor = INPink(); self.apps = @[]; self.filtered = @[];
-    self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 68;
+    self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 164;
     [self.tableView registerClass:INCPUAppCell.class forCellReuseIdentifier:@"INCPUApp"];
     self.search = [[UISearchController alloc] initWithSearchResultsController:nil]; self.search.searchResultsUpdater = self; self.search.obscuresBackgroundDuringPresentation = NO; self.search.searchBar.placeholder = @"搜索应用名称或 Bundle ID";
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
-    NSMutableArray *buttons = [NSMutableArray array];
-    for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
-    self.bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; self.bulk.distribution = UIStackViewDistributionFillEqually; self.bulk.spacing = 6;
-    self.stateLabel = [UILabel new]; self.stateLabel.font = [UIFont systemFontOfSize:12]; self.stateLabel.textColor = UIColor.secondaryLabelColor; self.stateLabel.numberOfLines = 0; self.stateLabel.text = @"正在读取应用…";
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[self.bulk, self.stateLabel]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
-    self.tableView.tableHeaderView = header;
+    self.bulk=INNativeModeCard(self,@selector(bulkTapped:),@"批量设置全部应用");
+    self.bulk.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.bulk.heightAnchor constraintEqualToConstant:164].active=YES;
+    INNativeSelect(self.bulk,nil);
+    self.stateLabel=[UILabel new]; self.stateLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; self.stateLabel.textColor=UIColor.secondaryLabelColor; self.stateLabel.numberOfLines=0; self.stateLabel.text=@"正在读取应用…";
+    UIStackView *header=[[UIStackView alloc] initWithArrangedSubviews:self.bulk ? @[self.bulk,self.stateLabel] : @[self.stateLabel]];
+    header.axis=UILayoutConstraintAxisVertical; header.spacing=8;
+    self.tableView.tableHeaderView=header;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    self.tableView.backgroundColor=UIColor.clearColor;
+    Class backdrop=NSClassFromString(@"InsulationBackdropView");
+    if (backdrop) self.tableView.backgroundView=[[backdrop alloc] initWithFrame:self.tableView.bounds];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadApps)];
     [self loadApps];
 }
@@ -156,7 +190,7 @@ static BOOL INDesktopApplication(id proxy) {
 - (void)loadApps {
     if (self.loading) return; self.loading = YES;
     self.navigationItem.rightBarButtonItem.enabled = NO;
-    for (UIButton *b in self.bulk.arrangedSubviews) b.enabled = NO;
+    for (UIControl *b in [self.bulk valueForKey:@"tiles"]) b.enabled = NO;
     self.stateLabel.text = @"正在读取所有应用…";
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -196,7 +230,7 @@ static BOOL INDesktopApplication(id proxy) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 INCPUAppsController *s = weakSelf; if (!s) return;
                 s.loading = NO; s.navigationItem.rightBarButtonItem.enabled = YES; s.apps = apps;
-                for (UIButton *b in s.bulk.arrangedSubviews) b.enabled = apps.count > 0;
+                for (UIControl *b in [s.bulk valueForKey:@"tiles"]) b.enabled = apps.count > 0;
                 s.stateLabel.text = failure ?: [NSString stringWithFormat:@"已读取 %lu 个桌面应用 · 已排除隐藏/禁止启动服务及无法读取元数据的条目。顶部按钮设置列表全部（不受搜索影响）。每行再次点击已选模式，取消并跟随全局。%@", (unsigned long)apps.count, [INCustomCPURead()[INCustomCPUEnabledKey] boolValue] ? @"" : @"\n温控自定义当前关闭，保存的选择仍会保留。"];
                 [s updateSearchResultsForSearchController:s.search]; [s.view setNeedsLayout];
             });
@@ -230,6 +264,7 @@ static BOOL INDesktopApplication(id proxy) {
     if (self.loading || !self.apps.count || sender.tag < 0 || sender.tag >= 3) return;
     NSArray *all = self.apps; NSString *mode = INModes()[sender.tag];
     [self saveModes:^(NSMutableDictionary *modes) { for (INCPUApp *app in all) modes[app.bundleID] = mode; }];
+    INNativeSelect(self.bulk,mode);
     [self.tableView reloadData];
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.filtered.count; }
@@ -289,14 +324,20 @@ static BOOL INDesktopApplication(id proxy) {
         }
         self.backgroundConfiguration = [UIBackgroundConfiguration clearConfiguration];
         self.textLabel.hidden = YES; self.detailTextLabel.hidden = YES;
-        UILabel *title = [UILabel new]; title.text = @"温控自定义"; title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        UILabel *title = [UILabel new]; title.text = @"温控自定义"; PSTableCell *fontReference=INNativeModeCard(nil,NULL,@""); UILabel *nativeHeading=[fontReference valueForKey:@"headingLabel"]; title.font=nativeHeading.font ?: [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]; title.textColor=nativeHeading.textColor ?: UIColor.labelColor;
         [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
         UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
         self.openButton = [UIButton buttonWithType:UIButtonTypeSystem]; self.openButton.tintColor = INPink(); self.openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; self.openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
         [self.openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [self.openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
         [self.openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
+        UIButton *diagnostic = [UIButton buttonWithType:UIButtonTypeSystem];
+        diagnostic.tintColor = INPink(); diagnostic.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        diagnostic.titleLabel.font = self.openButton.titleLabel.font;
+        [diagnostic setTitle:@"复制诊断信息" forState:UIControlStateNormal];
+        [diagnostic.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [diagnostic addTarget:self action:@selector(copyDiagnostic) forControlEvents:UIControlEventTouchUpInside];
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton, diagnostic]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
         [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
 }
 - (UIViewController *)owner {
@@ -308,6 +349,14 @@ static BOOL INDesktopApplication(id proxy) {
 - (void)enabledChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
+}
+- (void)copyDiagnostic {
+    NSMutableString *report=[INDiagReport() mutableCopy];
+    [report appendFormat:@"\n[settings] configReadable=%d enabled=%d\n",[[NSFileManager defaultManager] isReadableFileAtPath:INCustomCPUPlistPath()],[INCustomCPURead()[INCustomCPUEnabledKey] boolValue]];
+    UIPasteboard.generalPasteboard.string=report;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"诊断信息已复制" message:@"请直接粘贴发回。缺失、过期状态为 unknown；通知发送成功不代表策略执行成功。" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [[self owner] presentViewController:alert animated:YES completion:nil];
 }
 - (void)openApps {
     UIViewController *owner = [self owner]; if (!owner) return;
@@ -353,7 +402,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
 static CGFloat INHeight(id self, SEL selector, UITableView *table, NSIndexPath *path) {
     if ([self respondsToSelector:@selector(specifierAtIndexPath:)]) {
         id s = [self specifierAtIndexPath:path];
-        if ([INProperty(s,@"id") isEqual:INEntryID]) return 132.0;
+        if ([INProperty(s,@"id") isEqual:INEntryID]) return 184.0;
     }
     return INOriginalHeight(self,selector,table,path);
 }

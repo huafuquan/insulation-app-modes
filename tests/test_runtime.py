@@ -34,3 +34,12 @@ for rel in ['pristine/Library/MobileSubstrate/DynamicLibraries/insulation.dylib'
   expected=(0xf0000021,0xf9402821,0xf0000011,0x9101e231,0xf9400230,0xd71f0a11) if e else (0xf0000021,0xf9402821,0xf0000010,0xf9403e10,0xd61f0200)
   assert words==expected
   print('PASS original UUID/text/selector-stub/return',rel,'subtype',sub,hex(ret))
+
+# Notification retry and recovery invariants are intentionally source-checked.
+runtime=(root/'addon/Runtime.mm').read_text()
+apply=runtime.split('static void ApplyIfChanged(void) {',1)[1].split('static void ConfigChanged(void)',1)[0]
+assert 'if (gApplied && mode==gLast) return;' in apply
+assert apply.index('notify_post(') < apply.index('if (status==NOTIFY_STATUS_OK) { gLast=mode; gApplied=true; }')
+assert 'gLast=mode;' not in apply.split('notify_post(',1)[0]
+assert 'com.doimty.insulation-executePuppetEvent' in apply
+print('PASS notification failure retries; successful apply deduplicated; recovery reapplies')

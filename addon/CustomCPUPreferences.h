@@ -7,23 +7,19 @@
 static NSString * const INCustomCPUEnabledKey = @"customCPUEnabled";
 static NSString * const INCustomCPUModesKey = @"customCPUModes";
 static const char * const INCustomCPUNotification = "com.doimty.insulation.customcpu.changed";
-// Optional diagnostic branch output; preserves appmode2 resolution semantics exactly.
-static inline NSString *INCustomCPUPlistPathDetail(NSString **branch) {
+static inline NSString *INCustomCPUPlistPath(void) {
     NSString *(*original)(void) = (NSString *(*)(void))dlsym(RTLD_DEFAULT, "InsulationPrefsPlistPath");
     NSString *path = original ? original() : nil;
-    if (branch) *branch=@"original";
     if (![path isKindOfClass:NSString.class] || !path.length) {
         path = @"/var/mobile/Library/Preferences/com.doimty.insulation-prefs.plist";
         // Original function calls jbroot(NSString *); preserve that mapping when available.
         NSString *(*map)(NSString *) = (NSString *(*)(NSString *))dlsym(RTLD_DEFAULT, "_Z6jbrootP8NSString");
         NSString *mapped = map ? map(path) : nil;
-        if (mapped.length) { path = mapped; if (branch) *branch=@"mapped"; }
-        else if (branch) *branch=@"raw-fallback";
+        if (mapped.length) path = mapped;
     }
     // Separate storage: the original whole-file writer can never erase custom keys.
     return [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-customcpu.plist"];
 }
-static inline NSString *INCustomCPUPlistPath(void) { return INCustomCPUPlistPathDetail(NULL); }
 static inline NSDictionary *INCustomCPURead(void) {
     id value = [NSDictionary dictionaryWithContentsOfFile:INCustomCPUPlistPath()];
     return [value isKindOfClass:NSDictionary.class] ? value : @{};

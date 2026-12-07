@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p out/dylibs out/logs
 exec > >(tee out/logs/build.log) 2>&1
-for f in UI.m CustomCPUPreferences.h SharedState.h RuntimeManifest.h Diagnostic.h DiagnosticState.h Runtime.mm Observer.mm; do
+for f in UI.m CustomCPUPreferences.h SharedState.h Runtime.mm Observer.mm; do
   test -s "addon/$f" || { echo "Missing required source: addon/$f"; exit 1; }
 done
 SDK_COMMIT=0222fd5413cf4b9af096f37b4621afa2688572f7
@@ -21,7 +21,7 @@ for spec in 'UI.m:InsulationCustomCPUUI' 'Runtime.mm:InsulationAppModeRuntime' '
  src=${spec%%:*}; name=${spec#*:}
  for arch in arm64 arm64e; do
   extra=(); driver=clang; frameworks=(-framework Foundation -lobjc)
-  if [[ "$src" == *.mm ]]; then driver=clang++; extra=(-std=c++17); frameworks+=(-lc++); fi
+  if [[ "$src" == *.mm ]]; then driver=clang++; extra=(-std=c++17); fi
   if [[ "$src" == UI.m ]]; then frameworks+=(-framework UIKit -framework QuartzCore -framework CoreGraphics -F"$SDK/System/Library/PrivateFrameworks" -framework Preferences); fi
   if [[ "$src" == Observer.mm ]]; then frameworks+=(-framework UIKit); fi
   xcrun "$driver" -target "$arch-apple-ios14.0" -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra \

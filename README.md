@@ -1,41 +1,25 @@
-# Insulation application modes — independent add-on
+# Insulation appmode5 — a2 baseline candidate
 
-Package: `io.github.huafuquan.insulation-appmodes`, version `0.1.43.3+appmode4`, RootHide (`iphoneos-arm64e`). Requires the **unmodified original** `com.doimty.insulation (= 0.1.43.3)` and the bootstrap's compatible `mobilesubstrate` loader / PreferenceLoader.
+Independent addon `io.github.huafuquan.insulation-appmodes`, version `0.1.43.3+appmode5`, requires unmodified `com.doimty.insulation (= 0.1.43.3)`, RootHide-compatible mobilesubstrate and PreferenceLoader. This is an experimental candidate, not device-qualified.
 
-`appmode4` retains the settings-card recursive-initialization and first-load entry fixes, reuses the original card surface and excludes internal services using application metadata (not an Apple/name blacklist). It adds bounded Runtime/Observer diagnostics and checks all five required AX selectors before deciding whether to load their provider. The actual on-device reason automatic mode switching did not take effect is **not established or claimed fixed**. Original mode policy remains: select the complete original off / lowPower / fullPower mode, not CPU-only. Temporary runtime choices remain in memory; unknown scene capability falls back to the global mode.
+## Scope
+Based on delivered appmode2 source archive SHA256 `e890b69cec8cbea570f6492c2948606ef70ceaa50473ee546831bcf07fd10fc9`, commit `c6c25ab057746fd25c9c1e6bda6c8220469206fb`. Preserve a2 UI, initialization recursion protection and full original off/lowPower/fullPower policy. Visible split-screen ranking fullPower > off > lowPower; unsupported visibility falls back to saved global. Saved global mode and original switches are never changed by temporary app policies.
 
-## appmode4 repair candidate
+Changes: notify-success-only deduplication (including initial follow-global); defer Runtime initialization onto one owning serial queue independent of daemon main queue; reuse existing 1-second timer to wait for late original image/hook without the old 60-attempt permanent cutoff. Integrity mismatch/competing installation remains terminal. No extra retry timers or a4 file diagnostic system. Settings adds only a Copy Diagnostic button to the a2 card.
 
-Runtime uses a private serial queue rather than the daemon main queue. Image/IMP readiness retries once per second without a 60-attempt permanent timeout; binary validation remains fail-closed. Apply notification failures do not commit deduplication state.
+Diagnostics use numeric Darwin notify snapshots, no file logs, application inventory, paths, IDs or credentials. Runtime heartbeat/install/attempt/rejection and hook call/caller/path/replacement counters distinguish gates; Observer heartbeat/publication code is reported. Missing/stale response is unknown, not disabled/success. Notify send success is NOT proof of policy execution or hardware state. Temporary diagnostics can be removed after qualification.
 
-The app list and bulk selectors instantiate the original `InsulationModeCardCell`, including its `InsModeTile` glyphs, fonts, glass, shadow, selected thumb and width/trait-aware layout. Only their instance targets are replaced: original tileTapped: is never called and global settings are not written. The list uses the original `InsulationBackdropView`. The custom entry embeds original `InsulationCardCell`; its custom switch/navigation layout and temporary diagnostic button remain addon-owned. Original mode/four-switch cards remain untouched. There is no UIKit device renderer in the build environment, so portrait/landscape and light/dark appearance remain pending on-device visual qualification.
+## Original CC chain and safe reuse
+Original CC writes saved thermalPowerMode, updates runtimeState, then posts executePuppetEvent AND restartThermalMonitor. Original daemon restart callback calls kill(getpid(),SIGTERM). We reuse ONLY executePuppetEvent: original complete apply and applySoon pipeline reads a memory-only preference copy at its pinned original callsite. We do not call anonymous binary functions, change disk global mode or restart per app switch.
 
-## Temporary diagnostic boundary
+## Installation/loading boundary — IMPORTANT
+Install/upgrade using the RootHide-compatible package manager with original package already present. Only six payload files (three addon dylibs + three precise filters) are installed; no original binaries are replaced. No maintainer scripts run, and the addon does not automatically kill/restart any process.
 
-See [appmode4 diagnostics](tools/DIAGNOSTICS-APPMODE4.md). Settings → custom mode card → Copy diagnostic information copies a fixed numeric cross-process snapshot and shows confirmation. No Filza script, privileged log reading, device identity, app inventory, credentials or private bootstrap paths are needed. Missing/stale process responses are explicitly unknown; successful notification sending is NOT execution confirmation. State is advisory and unauthenticated, never an input to policy/security. Remove temporary diagnostics after the root cause is confirmed and device qualification completes; the guide includes package-external cleanup.
+Static evidence: original package postinst unconditionally performs `killall thermalmonitord`; original postrm does so on removal/purge. This proves the ORIGINAL package's restart convention, not that a generic kill in a new addon guarantees RootHide trust registration or injection. The supplied package contains no RootHide-specific service command that we can prove safely reloads this addon's dylib. Therefore no automatic reload script is added.
 
-## Independent loading
+After addon installation, an already-running thermalmonitord cannot be assumed to load the new dylib. A respring alone is not proof of a system-daemon reload. Check Copy Diagnostic: Runtime response must become recent, installed=1 and gates must advance. If Runtime remains unknown, use ONLY the device's documented RootHide/bootstrap-managed userspace restart/re-jailbreak/loading procedure, once, after confirming original daemon tweak injection is supported and a disable/recovery path exists. This build does not certify which UI action or command is appropriate to a particular bootstrap. Do not repeatedly kill the daemon, send original CC restart notifications or change modes to force loading. If the bootstrap does not support injection into thermalmonitord, the addon cannot fix that by settings changes. Device load and policy acceptance remain unverified.
 
-Only three addon dylibs and their precise loader plists are installed under `Library/MobileSubstrate/DynamicLibraries` in the RootHide package tree:
+Rollback: remove this independent addon in the same package manager, preserving original package/preferences; if needed complete the bootstrap's documented once-only reload so an already loaded dylib is unloaded. Do not install an older integrated patched original alongside it.
 
-- UI: Preferences (`com.apple.Preferences`); waits for the original preferences bundle classes before installing hooks.
-- Runtime: `thermalmonitord`; waits for and validates the original binary UUID/code and original dictionary hook before chaining.
-- Observer: `SpringBoard`; capability-checked visible-application monitoring.
-
-**No original binary, preference bundle, executable, script or resource is copied into the addon deb. No original installed path is replaced, patched or re-signed.** RootHide loader trust registration and actual injection require device-side verification; cloud checks do not prove them.
-
-## Upgrade / removal
-
-If an earlier integrated `com.doimty.insulation` appmode1 package is installed, first restore/reinstall the unmodified original `0.1.43.3` package through the package manager. Do not keep its patched binaries alongside this standalone addon. Then install this add-on using the package manager so dependencies are enforced. This is not an in-place replacement of the original package. Removing the add-on removes only its six files and leaves the original package installed; preferences are not deleted. No automated device access or install is performed here.
-
-## Cloud build and checks
-
-Manually dispatch `.github/workflows/build.yml`. Ubuntu verifies the pinned vendor checksum and runs policy tests. macOS Apple clang compiles genuine arm64 and arm64e slices using the pinned SDK commit `0222fd5413cf4b9af096f37b4621afa2688572f7`; lipo combines and codesign ad-hoc signs the addon dylibs. Verification checks architecture, signatures, precise filters and absence of original-path collisions. Ubuntu packages the addon only, with no maintainer scripts.
-
-Artifact `insulation-appmode4-deb-source-verification` contains the deb, exact-commit source archive, checksums and build/verification logs. Vendor is a fixed compatibility-test input in the repository/source archive only, never a payload of the addon deb. Build artifacts expire according to GitHub retention settings.
-
-## Provenance and limitations
-
-The user supplied and authorized use/publication of `vendor/com.doimty.insulation_0.1.43.3_iphoneos-arm64e.deb`; its SHA256 is `0f91cecc05b7d80e9e7ac6bf50f0cbba05d81640d4b3400c3ff58bda02922a29`. Original authors are **be-huge & doimty**, maintainer **doimty**. No upstream redistribution grant or open-source license has been verified; no license is assigned to their binaries and user authorization does not establish upstream rights.
-
-Cloud/static verification is **not on-device validation**. UI entry, injection, trust, scene handling, immediate disable and restoration still need conservative device testing. Thermal settings can affect temperature, stability and battery. Public sources exclude crash logs, device identifiers, credentials and personal device paths.
+## Build
+Manual GitHub Actions: Ubuntu tests and extracts pinned original vendor input; macOS-15 Apple clang compiles genuine arm64 + arm64e, ad-hoc codesign, verifies precise filters and manifest; Ubuntu repacks deb with root ownership. Exact-commit source, SHA256SUMS and logs included. Cloud/static checks do not prove RootHide trust/injection or actual on-device thermal operation. Repository contains only explicit source/test/tool/vendor allowlist; reverse-engineering evidence and device extracts are excluded.

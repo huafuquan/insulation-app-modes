@@ -16,15 +16,12 @@ class PSTable(Table):
 class OldCell(PSTable):
     def init2(self): return self.init3(None)
     def init3(self, spec): return super().init3(spec)
-class Cell(PSTable):
-    def __init__(self): self.base_calls=0; self.builds=0; self.toggle=False; self.spec=None
-    def setup(self):
-        if self.toggle: return
-        self.toggle=True; self.builds+=1
-    def init2(self):
-        result=super().init2(); result.setup(); return result
+class OriginalCard(PSTable):
     def init3(self,spec):
         result=super().init3(spec); result.setup(); result.refresh(spec); return result
+class Cell(OriginalCard):
+    def __init__(self): self.base_calls=0; self.builds=0; self.toggle=False; self.spec=None
+    def setup(self): self.toggle=True; self.builds+=1
     def refresh(self,spec): self.spec=spec
 class Loader:
     def __init__(self): self.ready=False; self.installed=False; self.pending=True; self.saved=None; self.cache=None; self.hooks=0
@@ -46,10 +43,9 @@ class Tests(unittest.TestCase):
     def test_old_initializer_reproduces_overflow(self):
         with self.assertRaises(RecursionError): OldCell().init3('entry')
     def test_fixed_initializers(self):
-        for direct in [True,False]:
-            c=Cell(); (c.init3('entry') if direct else c.init2())
-            self.assertEqual((c.base_calls,c.builds),(1,1))
-            if direct: self.assertEqual(c.spec,'entry')
+        c=Cell(); c.init3('entry')
+        self.assertEqual((c.base_calls,c.builds),(1,1))
+        self.assertEqual(c.spec,'entry')
     def test_first_bundle_load_before_main_queue_and_reentry(self):
         x=Loader(); self.assertFalse(x.install()); x.bundle_loaded()
         for _ in range(200): self.assertTrue(x.install()); self.assertEqual(x.specs(),['mode','entry','toggles-group'])
@@ -58,10 +54,12 @@ class Tests(unittest.TestCase):
         x=Loader(); x.original(); x.bundle_loaded(); self.assertEqual(x.specs(),['mode','entry','toggles-group'])
     def test_source_matches_exercised_dispatch(self):
         entry=SRC.split('@implementation INCPUEntryCell')[1].split('@end')[0]
-        two=entry.split('specifier:(PSSpecifier *)specifier')[0]
-        self.assertNotIn('return [self initWithStyle:',two)
-        self.assertIn('[super initWithStyle:style reuseIdentifier:identifier]',two)
-        self.assertIn('if (self.toggle) return;',entry)
+        self.assertNotIn('initWithStyle:',entry)
+        self.assertNotIn('layoutSubviews',entry)
+        self.assertNotIn('refreshCellContentsWithSpecifier:',entry)
+        self.assertNotIn('traitCollectionDidChange:',entry)
+        self.assertIn('objc_allocateClassPair(base, "INCustomCPUCardCell", 0)',SRC)
+        self.assertIn('method_getImplementation(methods[i])',SRC)
         self.assertIn('addObserverForName:NSBundleDidLoadNotification object:nil queue:nil',SRC)
         self.assertIn('NSThread.isMainThread && InsulationInstallCustomCPUUI()',SRC)
         self.assertIn('static BOOL installed = NO; if (installed) return YES;',SRC)

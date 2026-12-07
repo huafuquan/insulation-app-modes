@@ -1,6 +1,6 @@
-# Insulation appmode7
+# Insulation appmode8
 
-Independent `io.github.huafuquan.insulation-appmodes` version `0.1.43.3+appmode7`, for original `com.doimty.insulation (= 0.1.43.3)`, RootHide mobilesubstrate and PreferenceLoader. Original package is unchanged. Includes only Preferences UI and SpringBoard Observer dylibs plus precise loader filters.
+Independent `io.github.huafuquan.insulation-appmodes` version `0.1.43.3+appmode8`, for original `com.doimty.insulation (= 0.1.43.3)`, RootHide mobilesubstrate and PreferenceLoader. Original package is unchanged. Includes only Preferences UI and SpringBoard Observer dylibs plus precise loader filters.
 
 ## Home CPU is the default
 
@@ -12,9 +12,9 @@ Configured visible app overrides default; exit, home, lock, disabled or unconfig
 
 ## UI
 
-All four original regions (`InsulationStatusCell`, `InsulationModeCardCell`, `InsulationTogglesCell`, `InsulationAboutCell`) inherit `InsulationCardCell`. Verified original arm64 methods: initializer 0x6a18, applyGlass 0x7024, layoutSubviews 0x73ec, traitCollectionDidChange 0x7658. The new home entry composes an instance of that exact original class and places its controls in the original `card` view. This reuses native UIVisualEffectView glass (original blur style 6), continuous radius 22, shadow view, background clearing, width/insets and trait-aware layout. No custom border or imitation rounded background is drawn. The native container is resized with the row on rotation; its original appearance callbacks remain intact. The outer PSTableCell initializers retain a one-way, idempotent setup path, avoiding recursive initializer dispatch.
+All four original regions inherit InsulationCardCell and each has a separate PSGroupCell. a7 instead nested that table cell inside another PSTableCell and shared mode-group. a8 removes that entire nesting path. A runtime subclass INCustomCPUCardCell directly inherits the loaded original InsulationCardCell; its methods are supplied by a stateless PSTableCell donor using associated-object storage, never copied ivars or super calls. Original initWithStyle:reuseIdentifier:specifier:, clearSystemBackground, applyGlass, layoutSubviews, refresh and trait callbacks are inherited without override. The original initializer dynamically invokes setupContent after creating card; original layout calls layoutCardContent: on self. The inherited base layoutCardContent: is intentionally a no-op; Auto Layout positions the two rows within the original card. No duplicate cell, background, shadow or outer inset is added. The original layout owns (2,5,width-4,height-10) shadow geometry, glass/card sizing and width feedback.
 
-One custom heading only; an empty Preferences specifier name and hidden system labels prevent the duplicate title. Only the enable switch and `自定义设置` remain. There is no independent default button or dialog.
+The entry has its own versioned group and specifier ID (appmode8). One heading, the existing enable switch and “按应用设置” remain. Row height remains 132 with one set of internal content padding. Original source behavior outside this first-level entry is frozen. Static/synthetic tests and cloud compilation do not establish on-device visual acceptance or pixel equality. Screenshot OCR was available; the image-analysis endpoint rejected authentication, so no visual model conclusion is claimed.
 
 The a6 secondary interface code is unchanged except the application eligibility data gate. Fonts, buttons, icons, layout, search, selection, bulk actions and adaptive colors are preserved byte-for-byte by a normalized-region regression hash.
 
@@ -32,6 +32,6 @@ Physically removed `addon/DiagnosticState.h`, numeric notify-state publisher/rea
 
 Run `python3 -m unittest discover -s tests -v`. Tests cover initializer recursion, policy/restore cases, frozen global commit chain, frozen secondary UI region, no temporary channels, one home heading, native-card composition, manual default separation/migration, and synthetic desktop-eligibility fixtures. Source/model tests do not execute UIKit or private iOS APIs.
 
-CI runs Ubuntu tests/extraction, macOS Apple clang genuine arm64+arm64e build and codesign verification, then Ubuntu deb packaging. Downloaded artifacts must be independently checked for SHA256, exact four-file payload, filters, architectures, no original collision, no maintainer scripts, source archive equality with public allowlist/commit and run SHA. Cloud build/signature checks are not a7 on-device acceptance. The user's a6 switching confirmation is retained as the verified baseline, not presented as a7 testing.
+CI runs Ubuntu tests/extraction, macOS Apple clang genuine arm64+arm64e build and codesign verification, then Ubuntu deb packaging. Downloaded artifacts must be independently checked for SHA256, exact four-file payload, filters, architectures, no original collision, no maintainer scripts, source archive equality with public allowlist/commit and run SHA. Cloud build/signature checks are not a8 on-device acceptance. The user's a6 switching confirmation is retained as the verified baseline, not presented as a8 testing.
 
 Manual acceptance: confirm only one home custom heading and native glass alignment in portrait/landscape and light/dark; choose CPU default, select per-app override, enter/exit/lock/disable and verify restore; restart with active override and verify old saved default migration; compare eligible icon apps with Home Screen, checking normal system/user/TrollStore/jailbreak and intentionally hidden apps. No additional test-information button is installed.

@@ -247,63 +247,37 @@ static BOOL INDesktopApplication(id proxy) {
 @end
 
 @interface INCPUEntryCell : PSTableCell
-@property(strong) PSTableCell *nativeCard;
+// A method donor only. Instances are allocated from the runtime subclass of
+// InsulationCardCell below, never from this PSTableCell subclass.
+// No initializer override: the original card's three-argument initializer calls
+// PSTableCell's two-argument path without routing back (no recursion).
 @property(strong) UISwitch *toggle;
-@property(strong) UIButton *openButton;
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier;
+- (void)setupContent;
+- (void)reloadFromModel;
 @end
+static char INEntryToggleKey;
 @implementation INCPUEntryCell
-// PSTableCell's three-argument initializer dynamically invokes the two-argument
-// initializer on self. Never route that initializer back to the three-argument one.
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
-    if ((self = [super initWithStyle:style reuseIdentifier:identifier])) [self in_buildEntryViews];
-    return self;
-}
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
-    if ((self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) {
-        [self in_buildEntryViews];
-        [self refreshCellContentsWithSpecifier:specifier];
-    }
-    return self;
-}
-- (void)in_buildEntryViews {
-    // Both supported superclass initializer paths converge here exactly once.
-    if (self.toggle) return;
-        self.selectionStyle = UITableViewCellSelectionStyleNone; self.backgroundColor = UIColor.clearColor;
-        // The original four regions all inherit InsulationCardCell. Compose that
-        // exact class (not a lookalike), retaining its glass, shadow, card bounds,
-        // background clearing and traitCollectionDidChange:/layoutSubviews.
-        Class native = NSClassFromString(@"InsulationCardCell");
-        self.nativeCard = [[native alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil specifier:nil];
-        self.nativeCard.userInteractionEnabled = YES;
-        self.nativeCard.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        self.nativeCard.frame = self.contentView.bounds;
-        [self.contentView addSubview:self.nativeCard];
-        UIView *card = [self.nativeCard valueForKey:@"card"];
-        if (!card) return;
-        self.backgroundConfiguration = [UIBackgroundConfiguration clearConfiguration];
-        self.textLabel.hidden = YES; self.detailTextLabel.hidden = YES;
-        UILabel *title = [UILabel new]; title.text = @"温控自定义"; title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-        [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
-        UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
-        self.openButton = [UIButton buttonWithType:UIButtonTypeSystem]; self.openButton.tintColor = INPink(); self.openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; self.openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-        [self.openButton setTitle:@"自定义设置  ›" forState:UIControlStateNormal]; [self.openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
-        [self.openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, self.openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
-        [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
-}
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    self.nativeCard.frame = self.contentView.bounds;
-    [self.nativeCard setNeedsLayout]; [self.nativeCard layoutIfNeeded];
+- (UISwitch *)toggle { return objc_getAssociatedObject(self, &INEntryToggleKey); }
+- (void)setToggle:(UISwitch *)toggle { objc_setAssociatedObject(self, &INEntryToggleKey, toggle, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (void)setupContent {
+    UIView *card = [self valueForKey:@"card"];
+    UILabel *title = [UILabel new]; title.text = @"温控自定义"; title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
+    UIButton *openButton = [UIButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    [openButton setTitle:@"按应用设置  ›" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
+    [openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, openButton]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 8; stack.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]]];
+    [self reloadFromModel]; // PSTableCell may refresh before native setupContent.
 }
 - (UIViewController *)owner {
     UIResponder *responder = self;
     while ((responder = responder.nextResponder)) if ([responder isKindOfClass:UIViewController.class]) return (UIViewController *)responder;
     return nil;
 }
-- (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier { [super refreshCellContentsWithSpecifier:specifier]; id enabled = INCustomCPURead()[INCustomCPUEnabledKey]; self.toggle.on = [enabled respondsToSelector:@selector(boolValue)] && [enabled boolValue]; }
+- (void)reloadFromModel { id enabled = INCustomCPURead()[INCustomCPUEnabledKey]; self.toggle.on = [enabled respondsToSelector:@selector(boolValue)] && [enabled boolValue]; }
 - (void)enabledChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
@@ -313,10 +287,25 @@ static BOOL INDesktopApplication(id proxy) {
     INCPUAppsController *apps = [INCPUAppsController new];
     if (owner.navigationController) [owner.navigationController pushViewController:apps animated:YES];
 }
-- (void)setCellEnabled:(BOOL)enabled { self.userInteractionEnabled = enabled; }
-- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated { [super setHighlighted:NO animated:animated]; }
-- (void)setSelected:(BOOL)selected animated:(BOOL)animated { [super setSelected:NO animated:animated]; }
 @end
+static Class INEntryCardClass;
+static BOOL INRegisterEntryCard(void) {
+    if (INEntryCardClass) return YES;
+    Class base = NSClassFromString(@"InsulationCardCell");
+    if (!base) return NO;
+    Class subclass = objc_allocateClassPair(base, "INCustomCPUCardCell", 0);
+    if (!subclass) return NO;
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(INCPUEntryCell.class, &count);
+    BOOL valid = YES;
+    for (unsigned int i = 0; i < count; i++) {
+        if (!class_addMethod(subclass, method_getName(methods[i]), method_getImplementation(methods[i]), method_getTypeEncoding(methods[i]))) valid = NO;
+    }
+    free(methods);
+    if (!valid) { objc_disposeClassPair(subclass); return NO; }
+    objc_registerClassPair(subclass); INEntryCardClass = subclass;
+    return YES;
+}
 
 static void (*INOriginalSelectMode)(id, SEL, NSString *);
 static NSString *(*INOriginalCurrentMode)(id, SEL);
@@ -343,7 +332,7 @@ static void INSelectMode(id self, SEL selector, NSString *mode) {
 }
 static NSArray *(*INOriginalSpecifiers)(id, SEL);
 static CGFloat (*INOriginalHeight)(id, SEL, UITableView *, NSIndexPath *);
-static NSString * const INEntryID = @"insulation-customcpu-entry";
+static NSString * const INEntryID = @"insulation-customcpu-entry-appmode8";
 static id INProperty(id specifier, NSString *key) {
     return [specifier respondsToSelector:@selector(propertyForKey:)] ? [specifier propertyForKey:key] : nil;
 }
@@ -364,9 +353,16 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     PSSpecifier *spec = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:4 edit:Nil]; // PSStaticTextCell, matching Root.plist.
     if (!spec) return original;
     [spec setProperty:INEntryID forKey:@"id"];
-    [spec setProperty:INCPUEntryCell.class forKey:@"cellClass"]; // Programmatic specifier needs Class, unlike Root.plist's serialized name.
+    [spec setProperty:INEntryCardClass forKey:@"cellClass"]; // Programmatic specifier needs Class, unlike Root.plist's serialized name.
     [spec setProperty:@YES forKey:@"enabled"];
-    NSMutableArray *updated = [original mutableCopy]; [updated insertObject:spec atIndex:modeIndex+1];
+    // Each original card has its own PSGroupCell. Do not share mode-group:
+    // preserve original one-card-per-section semantics. Shared groups can add
+    // system grouping/background behavior not owned by the original card.
+    PSSpecifier *group = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:0 edit:Nil];
+    if (!group) return original;
+    [group setProperty:@"insulation-customcpu-group-appmode8" forKey:@"id"];
+    NSMutableArray *updated = [original mutableCopy];
+    [updated insertObjects:@[group, spec] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(modeIndex+1, 2)]];
     // Original specifiers at 0x4000 caches via valueForKey:/setValue:forKey: @"_specifiers".
     // PSListController's specifierAtIndexPath: reads that cache; keep it in sync.
     [self setValue:updated forKey:@"_specifiers"];
@@ -393,7 +389,7 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     Method height = class_getInstanceMethod(root,heightSEL);
     Method select = class_getInstanceMethod(root,NSSelectorFromString(@"insSelectMode:"));
     Method current = class_getInstanceMethod(root,NSSelectorFromString(@"insCurrentMode"));
-    if (!specs || !height || !select || !current) return NO;
+    if (!specs || !height || !select || !current || !INRegisterEntryCard()) return NO;
     INOriginalSelectMode=(void *)method_getImplementation(select);
     INOriginalCurrentMode=(void *)method_getImplementation(current);
     class_replaceMethod(root,NSSelectorFromString(@"insSelectMode:"),(IMP)INSelectMode,method_getTypeEncoding(select));

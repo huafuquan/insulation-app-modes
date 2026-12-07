@@ -11,12 +11,16 @@ def desktop(x):
 class Tests(unittest.TestCase):
  def test_native_card_and_single_heading(self):
   self.assertIn('NSClassFromString(@"InsulationCardCell")',S)
-  self.assertIn('[self.nativeCard valueForKey:@"card"]',S)
+  self.assertIn('[self valueForKey:@"card"]',S)
+  self.assertIn('objc_allocateClassPair(base, "INCustomCPUCardCell", 0)',S)
+  self.assertNotIn('nativeCard',S)
+  self.assertIn('@"insulation-customcpu-group-appmode8"',S)
+  self.assertIn('@"按应用设置  ›"',S)
   entry=S.split('@implementation INCPUEntryCell')[1].split('@end')[0]
   self.assertNotIn('cornerRadius',entry);self.assertNotIn('borderColor',entry)
   self.assertEqual(entry.count('@"温控自定义"'),1)
   self.assertIn('preferenceSpecifierNamed:@"" target:nil',S)
-  self.assertIn('@[top, self.openButton]',S)
+  self.assertIn('@[top, openButton]',S)
   self.assertNotIn('chooseDefault',S);self.assertNotIn('设置恢复默认模式',S)
  def test_removed_channels(self):
   for p in ['addon/DiagnosticState.h','tools/DIAGNOSTICS.md']:self.assertFalse((R/p).exists())

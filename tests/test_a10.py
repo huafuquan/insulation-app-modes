@@ -28,6 +28,14 @@ class Tests(unittest.TestCase):
    self.assertNotIn(obsolete,U)
   self.assertIn('self.title = @"按应用温控"',U);self.assertIn('self.title = @"按电量设置"',U)
   self.assertIn('systemImageNamed:@"xmark.circle"',U);self.assertIn('setTitle:@"全不选"',U)
+ def test_entry_surfaces(self):
+  self.assertEqual(U.count('[INEntryButton buttonWithType:UIButtonTypeSystem]'),2)
+  self.assertIn('tile.backgroundColor ?: UIColor.secondarySystemGroupedBackgroundColor',U)
+  self.assertIn('tile.layer.cornerRadius > 0 ? tile.layer.cornerRadius : 12',U)
+  self.assertIn('kCACornerCurveContinuous',U)
+  self.assertIn('@[openButton, batteryButton]',U)
+  self.assertIn('entries.distribution = UIStackViewDistributionFillEqually',U)
+  self.assertIn('self.layer.cornerRadius',U)
  def test_font_and_sections(self):
   self.assertIn('_ruleTitle.titleLabel.font = INRuleTitleFont()',U)
   self.assertIn('cell.textLabel.font = INRuleTitleFont()',U)

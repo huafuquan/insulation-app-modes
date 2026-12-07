@@ -16,7 +16,7 @@ jobs:
           sha256sum -c vendor/SHA256SUMS
           mkdir -p out
           python3 tests/test_a10.py 2>&1 | tee out/tests.log
-          python3 tests/test_a9.py 2>&1 | tee out/tests.log
+          python3 tests/test_a9.py 2>&1 | tee -a out/tests.log
           python3 tests/test_a8.py 2>&1 | tee -a out/tests.log
           python3 tests/test_global.py 2>&1 | tee -a out/tests.log
           python3 tests/test_policy.py | tee -a out/tests.log

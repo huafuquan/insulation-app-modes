@@ -27,6 +27,8 @@ static NSArray *INTitles(void) { return @[@"原生温控", @"低电频率", @"�
 // Binary applyIndex: arm64 array at 0x14e78 -> 0x14d40: applelogo, leaf.fill, bolt.fill.
 // All three glyphs preserve the original CPU mode icons.
 static NSArray *INGlyphs(void) { return @[@"applelogo", @"leaf.fill", @"bolt.fill"]; }
+static UIFont *INRuleTitleFont(void) { return [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; }
+static UIColor *INRuleTitleColor(void) { return UIColor.labelColor; }
 static UIColor *INPink(void) { return [UIColor colorWithRed:0.68 green:0.42 blue:0.56 alpha:1.0]; }
 static UIButton *INButton(NSInteger index, BOOL text) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -131,13 +133,12 @@ static BOOL INDesktopApplication(id proxy) {
 @property(strong) UISearchController *search;
 @property(strong) UIStackView *bulk;
 @property(strong) NSMutableDictionary *modes;
-@property(strong) UILabel *stateLabel;
 @property BOOL loading;
 @end
 @implementation INCPUAppsController
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
-    [super viewDidLoad]; self.title = @"按应用温控"; self.view.tintColor = INPink(); self.apps = @[]; self.filtered = @[];
+    [super viewDidLoad]; self.title = @"按应用温控"; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever; self.view.tintColor = INPink(); self.apps = @[]; self.filtered = @[];
     self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 68;
     [self.tableView registerClass:INCPUAppCell.class forCellReuseIdentifier:@"INCPUApp"];
     self.search = [[UISearchController alloc] initWithSearchResultsController:nil]; self.search.searchResultsUpdater = self; self.search.obscuresBackgroundDuringPresentation = NO; self.search.searchBar.placeholder = @"搜索应用名称或 Bundle ID";
@@ -145,14 +146,16 @@ static BOOL INDesktopApplication(id proxy) {
     NSMutableArray *buttons = [NSMutableArray array];
     for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
     UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INPink(); clear.layer.cornerRadius = 12;
+    [clear setImage:[UIImage systemImageNamed:@"xmark.circle"] forState:UIControlStateNormal];
+    clear.accessibilityLabel = @"全不选";
+    [clear.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [clear setTitle:@"全不选" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     clear.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @"清空所有应用模式，不受搜索影响；保留电量和锁屏规则";
     [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [clear addTarget:self action:@selector(clearAllApps:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:clear];
     for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }
     self.bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; self.bulk.distribution = UIStackViewDistributionFillEqually; self.bulk.spacing = 6;
-    self.stateLabel = [UILabel new]; self.stateLabel.font = [UIFont systemFontOfSize:12]; self.stateLabel.textColor = UIColor.secondaryLabelColor; self.stateLabel.numberOfLines = 0; self.stateLabel.text = @"正在读取应用…";
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[self.bulk, self.stateLabel]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[self.bulk]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
     self.tableView.tableHeaderView = header;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadApps)];
     [self loadApps];
@@ -163,7 +166,6 @@ static BOOL INDesktopApplication(id proxy) {
     if (self.loading) return; self.loading = YES;
     self.navigationItem.rightBarButtonItem.enabled = NO;
     for (UIButton *b in self.bulk.arrangedSubviews) b.enabled = b.tag == 3;
-    self.stateLabel.text = @"正在读取所有应用…";
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
@@ -204,7 +206,6 @@ static BOOL INDesktopApplication(id proxy) {
                 INCPUAppsController *s = weakSelf; if (!s) return;
                 s.loading = NO; s.navigationItem.rightBarButtonItem.enabled = YES; s.apps = apps;
                 for (UIButton *b in s.bulk.arrangedSubviews) b.enabled = b.tag == 3 || apps.count > 0;
-                s.stateLabel.text = failure ?: [NSString stringWithFormat:@"已读取 %lu 个应用 · 顶部按钮设置全部（不受搜索影响）。每行再次点击已选模式，取消并跟随全局。%@", (unsigned long)apps.count, [INCustomCPURead()[INCustomCPUEnabledKey] boolValue] ? @"" : @"\n温控自定义当前关闭，保存的选择仍会保留。"];
                 [s updateSearchResultsForSearchController:s.search]; [s.view setNeedsLayout];
             });
         }
@@ -235,9 +236,7 @@ static BOOL INDesktopApplication(id proxy) {
 }
 - (void)clearAllApps:(UIButton *)sender {
     (void)sender;
-    if ([self saveModes:^(NSMutableDictionary *modes) { [modes removeAllObjects]; }]) {
-        self.stateLabel.text = @"已清空全部应用覆盖。应用跟随默认；已启用的电量或锁屏规则仍有效。";
-    }
+    [self saveModes:^(NSMutableDictionary *modes) { [modes removeAllObjects]; }];
     [self.tableView reloadData];
 }
 - (void)bulkTapped:(UIButton *)sender {
@@ -283,11 +282,11 @@ static char INEntryToggleKey;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _ruleTitle = [UIButton buttonWithType:UIButtonTypeSystem];
         _ruleTitle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        _ruleTitle.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+        _ruleTitle.titleLabel.font = INRuleTitleFont();
         _ruleTitle.titleLabel.adjustsFontSizeToFitWidth = YES;
         _ruleTitle.titleLabel.minimumScaleFactor = 0.65;
         _ruleTitle.titleLabel.numberOfLines = 1;
-        [_ruleTitle setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+        [_ruleTitle setTitleColor:INRuleTitleColor() forState:UIControlStateNormal];
         [_ruleTitle.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         [_ruleTitle.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
         [_ruleTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -324,16 +323,13 @@ static char INEntryToggleKey;
 @implementation INCPUBatteryController
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
-    [super viewDidLoad]; self.title = @"按电量设置"; self.view.tintColor = INPink();
+    [super viewDidLoad]; self.title = @"按电量设置"; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever; self.view.tintColor = INPink();
     self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 68;
     [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; (void)section; return 4; }
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    (void)tableView; (void)section;
-    return @"主页“温控自定义”统一管理应用和电量规则；关闭时保留选择。再次点击已选模式可取消。点击电量文字编辑 0–100% 整数，0% 不启动。充电解除限制仅在总开关开启且接电充电或充满时恢复主页 CPU 默认，并非无限性能；不改变总开关，拔电重新评估规则。手动关闭后插拔电均不会自动开启。优先级：充电恢复默认 > 已配置锁屏 > 低电量≤ > 高电量≥ > 可见应用 > 主页 CPU 默认。高低阈值独立；重叠时低电量优先。锁屏不执行应用覆盖；未配置锁屏规则时仍可执行电量规则。";
-}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : 4; }
 - (void)chargingChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[INChargingDefaultKey] = @(value); })) { sender.on = !value; INError(self); }
@@ -357,10 +353,11 @@ static char INEntryToggleKey;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    if (path.row == 0) {
+    if (path.section == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.textLabel.text = @"充电解除限制"; cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        cell.textLabel.text = @"充电解除限制"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
+        cell.textLabel.adjustsFontSizeToFitWidth = YES; cell.textLabel.minimumScaleFactor = 0.65; cell.textLabel.numberOfLines = 1;
         UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INPink();
         id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
         toggle.accessibilityLabel = @"充电解除限制"; toggle.accessibilityHint = @"接电时恢复主页 CPU 默认，而非无限性能；受温控自定义总开关控制";
@@ -368,19 +365,19 @@ static char INEntryToggleKey;
         cell.accessoryView = toggle;
         return cell;
     }
-    NSInteger ruleRow = path.row - 1;
+    NSInteger ruleRow = path.row;
     INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
-    NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INBatteryModeKey : INLowBatteryModeKey;
-    NSString *thresholdKey = ruleRow == 2 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
+    NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INCallModeKey : ruleRow == 2 ? INBatteryModeKey : INLowBatteryModeKey;
+    NSString *thresholdKey = ruleRow == 3 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 2 ? @"低于/等于" : @"高于/等于", (long)INRuleThreshold(prefs, thresholdKey)];
+    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于/等于" : @"高于/等于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
-    cell.ruleTitle.accessibilityHint = ruleRow == 0 ? @"未选模式时禁用" : @"点击编辑电量阈值";
-    cell.ruleTitle.enabled = ruleRow != 0;
+    cell.ruleTitle.accessibilityHint = ruleRow < 2 ? @"未选模式时禁用" : @"点击编辑电量阈值";
+    cell.ruleTitle.enabled = ruleRow >= 2;
     [cell showMode:prefs[key]];
     __weak typeof(self) weakSelf = self;
-    cell.onThreshold = ruleRow == 0 ? nil : ^{ [weakSelf editThresholdForKey:thresholdKey]; };
+    cell.onThreshold = ruleRow < 2 ? nil : ^{ [weakSelf editThresholdForKey:thresholdKey]; };
     cell.onMode = ^(NSInteger index){
         NSString *mode = INModes()[index];
         if (!INCustomCPUUpdate(^(NSMutableDictionary *p){
@@ -480,7 +477,7 @@ static void INSelectMode(id self, SEL selector, NSString *mode) {
 }
 static NSArray *(*INOriginalSpecifiers)(id, SEL);
 static CGFloat (*INOriginalHeight)(id, SEL, UITableView *, NSIndexPath *);
-static NSString * const INEntryID = @"insulation-customcpu-entry-appmode9";
+static NSString * const INEntryID = @"insulation-customcpu-entry-appmode10";
 static id INProperty(id specifier, NSString *key) {
     return [specifier respondsToSelector:@selector(propertyForKey:)] ? [specifier propertyForKey:key] : nil;
 }
@@ -508,7 +505,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     // system grouping/background behavior not owned by the original card.
     PSSpecifier *group = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:0 edit:Nil];
     if (!group) return original;
-    [group setProperty:@"insulation-customcpu-group-appmode9" forKey:@"id"];
+    [group setProperty:@"insulation-customcpu-group-appmode10" forKey:@"id"];
     NSMutableArray *updated = [original mutableCopy];
     [updated insertObjects:@[group, spec] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(modeIndex+1, 2)]];
     // Original specifiers at 0x4000 caches via valueForKey:/setValue:forKey: @"_specifiers".

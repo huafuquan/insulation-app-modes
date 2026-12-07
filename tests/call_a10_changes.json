@@ -1,0 +1,38 @@
+{
+  "addon/Observer.mm": [
+    [
+      "#import <UIKit/UIKit.h>\n#import <objc/message.h>\n",
+      "#import <UIKit/UIKit.h>\n#import <CallKit/CallKit.h>\n#import <objc/message.h>\n"
+    ],
+    [
+      "#include <string.h>\n\n",
+      "#include <string.h>\n\n// Public SDK CXCallObserver/CXCall only. Ringing/dialing does not count;\n// connected, non-ended calls (including held calls) count. Unknown fails closed.\nstatic void INQueueEvaluation(void);\n@interface INCallState : NSObject <CXCallObserverDelegate>\n@property(strong) CXCallObserver *observer;\n@property BOOL connected;\n@property BOOL known;\n@property(strong) dispatch_queue_t queue;\n- (void)refresh;\n@end\n@implementation INCallState\n- (instancetype)init {\n    if ((self = [super init])) {\n        _queue = dispatch_queue_create(\"insulation.call-state\", DISPATCH_QUEUE_SERIAL);\n        _observer = [CXCallObserver new];\n        [_observer setDelegate:self queue:_queue];\n        [self refresh];\n    }\n    return self;\n}\n- (void)refresh {\n    // calls may block during initial retrieval; never block SpringBoard main.\n    __weak typeof(self) weakSelf = self;\n    dispatch_async(self.queue, ^{\n        INCallState *s = weakSelf; if (!s) return;\n        BOOL known = NO, connected = NO;\n        @try {\n            NSArray<CXCall *> *calls = s.observer.calls;\n            known = [calls isKindOfClass:NSArray.class];\n            for (CXCall *call in calls) {\n                if (![call isKindOfClass:CXCall.class]) { known = NO; break; }\n                if (call.hasConnected && !call.hasEnded) connected = YES;\n            }\n        } @catch (__unused NSException *e) { known = NO; }\n        dispatch_async(dispatch_get_main_queue(), ^{\n            INCallState *owner = weakSelf; if (!owner) return;\n            BOOL value = known && connected;\n            BOOL changed = owner.known != known || owner.connected != value;\n            owner.known = known; owner.connected = value;\n            if (changed) INQueueEvaluation();\n        });\n    });\n}\n- (void)callObserver:(CXCallObserver *)observer callChanged:(CXCall *)call {\n    (void)observer; (void)call; [self refresh];\n}\n- (void)dealloc { [_observer setDelegate:nil queue:NULL]; }\n@end\nstatic INCallState *inCallState;\n\n"
+    ],
+    [
+      "        BOOL locked = INFlag(lock,@\"isUILocked\",&known);\n        NSString *rule = INRuleOverride(inPrefs, known && locked, UIDevice.currentDevice.batteryLevel);\n        if (rule) { INPublish(INCode(rule)); return; }\n",
+      "        BOOL locked = INFlag(lock,@\"isUILocked\",&known);\n        NSString *rule = INRuleOverride(inPrefs, known && locked, inCallState.known && inCallState.connected, UIDevice.currentDevice.batteryLevel);\n        if (rule) { INPublish(INCode(rule)); return; }\n"
+    ],
+    [
+      "        INLoadVisibilityCategory();\n        UIDevice.currentDevice.batteryMonitoringEnabled = YES;\n",
+      "        INLoadVisibilityCategory();\n        inCallState = [INCallState new];\n        UIDevice.currentDevice.batteryMonitoringEnabled = YES;\n"
+    ],
+    [
+      "        dispatch_source_set_timer(inTimer,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),2*NSEC_PER_SEC,100*NSEC_PER_MSEC);\n        dispatch_source_set_event_handler(inTimer,^{INEvaluate();});\n        dispatch_resume(inTimer);\n",
+      "        dispatch_source_set_timer(inTimer,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),2*NSEC_PER_SEC,100*NSEC_PER_MSEC);\n        dispatch_source_set_event_handler(inTimer,^{[inCallState refresh]; INEvaluate();});\n        dispatch_resume(inTimer);\n"
+    ]
+  ],
+  "addon/CustomCPUPreferences.h": [
+    [
+      "static NSString * const INChargingDefaultKey = @\"chargingRestoreDefault\";\nstatic NSString * const INLockModeKey = @\"lockScreenMode\";\n",
+      "static NSString * const INChargingDefaultKey = @\"chargingRestoreDefault\";\nstatic NSString * const INCallModeKey = @\"callMode\";\nstatic NSString * const INLockModeKey = @\"lockScreenMode\";\n"
+    ],
+    [
+      "// Higher priority rules only. nil means continue to app/default arbitration.\nstatic inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, float level) {\n    if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;\n",
+      "// Higher priority rules only. nil means continue to app/default arbitration.\nstatic inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL connectedCall, float level) {\n    if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;\n"
+    ],
+    [
+      "    if (locked && INCustomCPUValidMode(lockMode)) return lockMode;\n    BOOL known = isfinite(level) && level >= 0 && level <= 1;\n",
+      "    if (locked && INCustomCPUValidMode(lockMode)) return lockMode;\n    id callMode = prefs[INCallModeKey];\n    if (connectedCall && INCustomCPUValidMode(callMode)) return callMode;\n    BOOL known = isfinite(level) && level >= 0 && level <= 1;\n"
+    ]
+  ]
+}

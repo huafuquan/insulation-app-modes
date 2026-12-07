@@ -14,7 +14,7 @@ class Tests(unittest.TestCase):
   self.assertIn('[self valueForKey:@"card"]',S)
   self.assertIn('objc_allocateClassPair(base, "INCustomCPUCardCell", 0)',S)
   self.assertNotIn('nativeCard',S)
-  self.assertIn('@"insulation-customcpu-group-appmode9"',S)
+  self.assertIn('@"insulation-customcpu-group-appmode10"',S)
   self.assertIn('@"按应用设置  ›"',S)
   entry=S.split('@implementation INCPUEntryCell')[1].split('@end')[0]
   self.assertNotIn('cornerRadius',entry);self.assertNotIn('borderColor',entry)
@@ -29,6 +29,8 @@ class Tests(unittest.TestCase):
  def test_secondary_ui_frozen(self):
   part=S[S.index('@interface INCPUApp :'):S.index('@interface INCPUEntryCell :')]
   import json
+  for before,after in json.loads((R/"tests/app_ui_a10_changes.json").read_text()):
+   part=part.replace(after,before,1)
   for before,after in json.loads((R/'tests/app_ui_a9_changes.json').read_text()):
    if after:part=part.replace(after,before,1)
   part=part.replace(' || !INDesktopApplication(proxy)','').replace('// Desktop application metadata only; no name, bundle prefix or install-source blacklist.','// Do not filter by applicationType, container, install source or visibility.')

@@ -49,8 +49,8 @@ class Tests(unittest.TestCase):
   self.assertIn('level <= (float)low / 100.0f',H)
   self.assertLess(H.index('return lowMode'),H.index('return mode;'))
   self.assertIn('p[thresholdKey] = @(text.integerValue)',U)
-  self.assertIn('return 4;',U)
-  self.assertIn('重叠时低电量优先',U)
+  self.assertIn('return section == 0 ? 1 : 4;',U)
+  self.assertNotIn('titleForFooterInSection',U)
  def test_charging_policy_never_changes_master(self):
   import copy
   def target(p,state,level=-1):
@@ -123,6 +123,8 @@ class Tests(unittest.TestCase):
  def test_original_app_page_exact(self):
   s=U[U.index('@interface INCPUApp :'):U.index('@interface INCPUEntryCell :')]
   import json
+  for before,after in json.loads((R/"tests/app_ui_a10_changes.json").read_text()):
+   s=s.replace(after,before,1)
   for before,after in json.loads((R/'tests/app_ui_a9_changes.json').read_text()):
    if after:s=s.replace(after,before,1)
   s=s.replace(' || !INDesktopApplication(proxy)','').replace('// Desktop application metadata only; no name, bundle prefix or install-source blacklist.','// Do not filter by applicationType, container, install source or visibility.')

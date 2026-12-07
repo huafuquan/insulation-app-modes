@@ -23,7 +23,7 @@ for spec in 'UI.m:InsulationCustomCPUUI' 'Observer.mm:InsulationAppModeObserver'
   extra=(); driver=clang; frameworks=(-framework Foundation -lobjc)
   if [[ "$src" == *.mm ]]; then driver=clang++; extra=(-std=c++17); fi
   if [[ "$src" == UI.m ]]; then frameworks+=(-framework UIKit -framework QuartzCore -framework CoreGraphics -F"$SDK/System/Library/PrivateFrameworks" -framework Preferences); fi
-  if [[ "$src" == Observer.mm ]]; then frameworks+=(-framework UIKit); fi
+  if [[ "$src" == Observer.mm ]]; then frameworks+=(-framework UIKit -framework CallKit); fi
   xcrun "$driver" -target "$arch-apple-ios14.0" -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra \
    ${extra[@]+"${extra[@]}"} -dynamiclib "addon/$src" -o "out/dylibs/$name.$arch.dylib" \
    -install_name "@loader_path/$name.dylib" -Wl,-headerpad,0x1000 \

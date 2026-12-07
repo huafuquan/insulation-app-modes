@@ -1,5 +1,6 @@
 // Capability-gated SpringBoard observer. No scene mutation or host creation.
 #import <UIKit/UIKit.h>
+#import <CallKit/CallKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <notify.h>
@@ -7,6 +8,56 @@
 #import "CustomCPUPreferences.h"
 #import "GlobalPolicy.h"
 #include <string.h>
+
+// Public SDK CXCallObserver/CXCall only. Ringing/dialing does not count;
+// connected, non-ended calls (including held calls) count. Unknown fails closed.
+static void INQueueEvaluation(void);
+@interface INCallState : NSObject <CXCallObserverDelegate>
+@property(strong) CXCallObserver *observer;
+@property BOOL connected;
+@property BOOL known;
+@property(strong) dispatch_queue_t queue;
+- (void)refresh;
+@end
+@implementation INCallState
+- (instancetype)init {
+    if ((self = [super init])) {
+        _queue = dispatch_queue_create("insulation.call-state", DISPATCH_QUEUE_SERIAL);
+        _observer = [CXCallObserver new];
+        [_observer setDelegate:self queue:_queue];
+        [self refresh];
+    }
+    return self;
+}
+- (void)refresh {
+    // calls may block during initial retrieval; never block SpringBoard main.
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.queue, ^{
+        INCallState *s = weakSelf; if (!s) return;
+        BOOL known = NO, connected = NO;
+        @try {
+            NSArray<CXCall *> *calls = s.observer.calls;
+            known = [calls isKindOfClass:NSArray.class];
+            for (CXCall *call in calls) {
+                if (![call isKindOfClass:CXCall.class]) { known = NO; break; }
+                if (call.hasConnected && !call.hasEnded) connected = YES;
+            }
+        } @catch (__unused NSException *e) { known = NO; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            INCallState *owner = weakSelf; if (!owner) return;
+            BOOL value = known && connected;
+            BOOL changed = owner.known != known || owner.connected != value;
+            owner.known = known; owner.connected = value;
+            if (changed) INQueueEvaluation();
+        });
+    });
+}
+- (void)callObserver:(CXCallObserver *)observer callChanged:(CXCall *)call {
+    (void)observer; (void)call; [self refresh];
+}
+- (void)dealloc { [_observer setDelegate:nil queue:NULL]; }
+@end
+static INCallState *inCallState;
 
 static dispatch_source_t inTimer;
 static NSDictionary *inPrefs;
@@ -85,7 +136,7 @@ static void INEvaluate(void) {
         BOOL known = NO;
         id lock = INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
         BOOL locked = INFlag(lock,@"isUILocked",&known);
-        NSString *rule = INRuleOverride(inPrefs, known && locked, UIDevice.currentDevice.batteryLevel);
+        NSString *rule = INRuleOverride(inPrefs, known && locked, inCallState.known && inCallState.connected, UIDevice.currentDevice.batteryLevel);
         if (rule) { INPublish(INCode(rule)); return; }
         // No app override on lock or unknown lock state; battery can still apply.
         if (!known || locked) { INPublish(0); return; }
@@ -158,6 +209,7 @@ __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
     dispatch_async(dispatch_get_main_queue(),^{
         INLoadVisibilityCategory();
+        inCallState = [INCallState new];
         UIDevice.currentDevice.batteryMonitoringEnabled = YES;
         for (NSNotificationName name in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification]) {
             [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
@@ -173,7 +225,7 @@ __attribute__((constructor)) static void INObserverStart(void) {
         // One bounded scene pass every two seconds; no window-tree enumeration.
         // No verified scene lifecycle callback is available in the supplied headers.
         dispatch_source_set_timer(inTimer,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),2*NSEC_PER_SEC,100*NSEC_PER_MSEC);
-        dispatch_source_set_event_handler(inTimer,^{INEvaluate();});
+        dispatch_source_set_event_handler(inTimer,^{[inCallState refresh]; INEvaluate();});
         dispatch_resume(inTimer);
         INEvaluate();
     });

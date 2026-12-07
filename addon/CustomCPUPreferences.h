@@ -39,6 +39,7 @@ static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSStri
 }
 // Optional modes: absence means disabled; off remains an explicit valid selection.
 static NSString * const INChargingDefaultKey = @"chargingRestoreDefault";
+static NSString * const INCallModeKey = @"callMode";
 static NSString * const INLockModeKey = @"lockScreenMode";
 static NSString * const INBatteryModeKey = @"batteryMode";
 static NSString * const INBatteryThresholdKey = @"batteryThreshold";
@@ -61,10 +62,12 @@ static inline BOOL INChargingRestoresDefault(NSDictionary *prefs, UIDeviceBatter
         (state == UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull);
 }
 // Higher priority rules only. nil means continue to app/default arbitration.
-static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, float level) {
+static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL connectedCall, float level) {
     if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;
     id lockMode = prefs[INLockModeKey];
     if (locked && INCustomCPUValidMode(lockMode)) return lockMode;
+    id callMode = prefs[INCallModeKey];
+    if (connectedCall && INCustomCPUValidMode(callMode)) return callMode;
     BOOL known = isfinite(level) && level >= 0 && level <= 1;
     NSInteger low = INRuleThreshold(prefs, INLowBatteryThresholdKey);
     id lowMode = prefs[INLowBatteryModeKey];

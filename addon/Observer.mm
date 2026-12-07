@@ -78,6 +78,10 @@ static void INEvaluate(void) {
         
         if (![inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
             ![inPrefs[INCustomCPUEnabledKey] boolValue]) { INPublish(0); return; }
+        UIDeviceBatteryState batteryState = UIDevice.currentDevice.batteryState;
+        if (INChargingRestoresDefault(inPrefs, batteryState)) {
+            INPublish(0); return; // policy-only default; master configuration remains untouched
+        }
         BOOL known = NO;
         id lock = INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
         BOOL locked = INFlag(lock,@"isUILocked",&known);

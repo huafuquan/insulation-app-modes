@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <notify.h>
 #include <math.h>
@@ -37,6 +38,7 @@ static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSStri
     return INCustomCPUValidMode(mode) ? mode : nil;
 }
 // Optional modes: absence means disabled; off remains an explicit valid selection.
+static NSString * const INChargingDefaultKey = @"chargingRestoreDefault";
 static NSString * const INLockModeKey = @"lockScreenMode";
 static NSString * const INBatteryModeKey = @"batteryMode";
 static NSString * const INBatteryThresholdKey = @"batteryThreshold";
@@ -50,6 +52,13 @@ static inline NSInteger INRuleThreshold(NSDictionary *prefs, NSString *key) {
 }
 static inline NSInteger INBatteryThreshold(NSDictionary *prefs) {
     return INRuleThreshold(prefs, INBatteryThresholdKey);
+}
+// Policy branch only. Never changes or masks the user's master switch.
+static inline BOOL INChargingRestoresDefault(NSDictionary *prefs, UIDeviceBatteryState state) {
+    id enabled = prefs[INCustomCPUEnabledKey], charging = prefs[INChargingDefaultKey];
+    return [enabled respondsToSelector:@selector(boolValue)] && [enabled boolValue] &&
+        [charging respondsToSelector:@selector(boolValue)] && [charging boolValue] &&
+        (state == UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull);
 }
 // Higher priority rules only. nil means continue to app/default arbitration.
 static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, float level) {

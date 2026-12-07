@@ -329,10 +329,14 @@ static char INEntryToggleKey;
     [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; (void)section; return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; (void)section; return 4; }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     (void)tableView; (void)section;
-    return @"主页“温控自定义”统一管理应用和电量规则；关闭时保留选择。再次点击已选模式可取消。点击电量文字编辑 0–100% 整数，0% 不启动。优先级：已配置锁屏 > 低电量≤ > 高电量≥ > 可见应用 > 主页 CPU 默认。高低阈值独立；重叠时低电量优先。锁屏不执行应用覆盖；未配置锁屏规则时仍可执行电量规则。";
+    return @"主页“温控自定义”统一管理应用和电量规则；关闭时保留选择。再次点击已选模式可取消。点击电量文字编辑 0–100% 整数，0% 不启动。充电解除限制仅在总开关开启且接电充电或充满时恢复主页 CPU 默认，并非无限性能；不改变总开关，拔电重新评估规则。手动关闭后插拔电均不会自动开启。优先级：充电恢复默认 > 已配置锁屏 > 低电量≤ > 高电量≥ > 可见应用 > 主页 CPU 默认。高低阈值独立；重叠时低电量优先。锁屏不执行应用覆盖；未配置锁屏规则时仍可执行电量规则。";
+}
+- (void)chargingChanged:(UISwitch *)sender {
+    BOOL value = sender.on;
+    if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[INChargingDefaultKey] = @(value); })) { sender.on = !value; INError(self); }
 }
 - (void)editThresholdForKey:(NSString *)thresholdKey {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"电量阈值" message:@"请输入 0–100 的整数；0% 不启动。" preferredStyle:UIAlertControllerStyleAlert];
@@ -353,18 +357,30 @@ static char INEntryToggleKey;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    if (path.row == 0) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.text = @"充电解除限制"; cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INPink();
+        id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
+        toggle.accessibilityLabel = @"充电解除限制"; toggle.accessibilityHint = @"接电时恢复主页 CPU 默认，而非无限性能；受温控自定义总开关控制";
+        [toggle addTarget:self action:@selector(chargingChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+        return cell;
+    }
+    NSInteger ruleRow = path.row - 1;
     INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
-    NSString *key = path.row == 0 ? INLockModeKey : path.row == 1 ? INBatteryModeKey : INLowBatteryModeKey;
-    NSString *thresholdKey = path.row == 2 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
+    NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INBatteryModeKey : INLowBatteryModeKey;
+    NSString *thresholdKey = ruleRow == 2 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = path.row == 0 ? @"锁屏自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", path.row == 2 ? @"低于/等于" : @"高于/等于", (long)INRuleThreshold(prefs, thresholdKey)];
+    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 2 ? @"低于/等于" : @"高于/等于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
-    cell.ruleTitle.accessibilityHint = path.row == 0 ? @"未选模式时禁用" : @"点击编辑电量阈值";
-    cell.ruleTitle.enabled = path.row != 0;
+    cell.ruleTitle.accessibilityHint = ruleRow == 0 ? @"未选模式时禁用" : @"点击编辑电量阈值";
+    cell.ruleTitle.enabled = ruleRow != 0;
     [cell showMode:prefs[key]];
     __weak typeof(self) weakSelf = self;
-    cell.onThreshold = path.row == 0 ? nil : ^{ [weakSelf editThresholdForKey:thresholdKey]; };
+    cell.onThreshold = ruleRow == 0 ? nil : ^{ [weakSelf editThresholdForKey:thresholdKey]; };
     cell.onMode = ^(NSInteger index){
         NSString *mode = INModes()[index];
         if (!INCustomCPUUpdate(^(NSMutableDictionary *p){

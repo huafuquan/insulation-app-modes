@@ -49,8 +49,34 @@ class Tests(unittest.TestCase):
   self.assertIn('level <= (float)low / 100.0f',H)
   self.assertLess(H.index('return lowMode'),H.index('return mode;'))
   self.assertIn('p[thresholdKey] = @(text.integerValue)',U)
-  self.assertIn('return 3;',U)
+  self.assertIn('return 4;',U)
   self.assertIn('重叠时低电量优先',U)
+ def test_charging_policy_never_changes_master(self):
+  import copy
+  def target(p,state,level=-1):
+   if not p['customCPUEnabled']:return p['homeCPUMode']
+   if p['chargingRestoreDefault'] and state in ('Charging','Full'):return p['homeCPUMode']
+   return p['lockScreenMode']
+  p={'customCPUEnabled':True,'chargingRestoreDefault':True,'lockScreenMode':'off','batteryMode':'fullPower','lowBatteryMode':'lowPower','homeCPUMode':'lowPower'}
+  before=copy.deepcopy(p)
+  for state in ['Charging','Full']:
+   self.assertEqual(target(p,state),'lowPower');self.assertEqual(p,before)
+   self.assertEqual(target(p.copy(),state),'lowPower')
+  for state in ['Unplugged','Unknown']:self.assertEqual(target(p,state),'off')
+  p['homeCPUMode']='fullPower';self.assertEqual(target(p,'Charging'),'fullPower')
+  p['customCPUEnabled']=False;before=copy.deepcopy(p)
+  for state in ['Unplugged','Charging','Full','Unplugged','Unknown']:
+   self.assertEqual(target(p,state),'fullPower');self.assertFalse(p['customCPUEnabled']);self.assertEqual(p,before)
+  p['customCPUEnabled']=True;p['chargingRestoreDefault']=False
+  self.assertEqual(target(p,'Charging'),'off')
+  self.assertIn('UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull',H)
+  self.assertIn('INChargingRestoresDefault(inPrefs, batteryState)',O)
+  self.assertLess(O.index('INChargingRestoresDefault(inPrefs, batteryState)'),O.index('NSString *rule ='))
+  for obsolete in ['INChargingSuspended','INEffectiveEnabled','INEntryRefreshKey','NSTimer']:self.assertNotIn(obsolete,U+H+O)
+  self.assertIn('self.toggle.on = [enabled respondsToSelector:',U)
+  self.assertIn('BOOL value = sender.on;',U)
+  self.assertNotIn('INCustomCPUUpdate',O);self.assertNotIn('writeToFile',O)
+  self.assertIn('p[INChargingDefaultKey] = @(value)',U)
  def test_priority(self):
   self.assertEqual(resolve(True,True,'off','fullPower',50,.8),'off')
   self.assertEqual(resolve(True,False,'off','off',50,.8),'off')

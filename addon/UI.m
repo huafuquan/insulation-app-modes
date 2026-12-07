@@ -5,6 +5,7 @@
 #import <objc/message.h>
 #import <mach-o/dyld.h>
 #import "CustomCPUPreferences.h"
+#import "ManualIntent.h"
 
 // Private APIs guarded at each call. Preferences symbols resolved dynamically.
 @interface PSSpecifier : NSObject
@@ -511,7 +512,7 @@ static BOOL INRegisterEntryCard(void) {
 static void (*INOriginalSelectMode)(id, SEL, NSString *);
 static NSString *(*INOriginalCurrentMode)(id, SEL);
 static NSString *INUIStoredDefault(void) {
-    id manual=INCustomCPURead()[@"homeCPUMode"];
+    id manual=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent])[@"mode"] ?: INCustomCPURead()[@"homeCPUMode"];
     if (INCustomCPUValidMode(manual)) return manual;
     NSString *path=[[INCustomCPUPlistPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-appmode6-state.plist"];
     id saved=[NSDictionary dictionaryWithContentsOfFile:path][@"defaultMode"];
@@ -525,7 +526,7 @@ static void INSelectMode(id self, SEL selector, NSString *mode) {
     // Call original BEFORE persisting the new UI value: its duplicate-value guard
     // must compare against the previous default, not the just-selected value.
     INOriginalSelectMode(self,selector,mode);
-    if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[@"homeCPUMode"]=mode; [p removeObjectForKey:@"defaultMode"]; })) {
+    if (!INManualWrite([INCustomCPUPlistPath() stringByDeletingLastPathComponent],mode,@"home")) {
         INError(self); return;
     }
     SEL refresh=NSSelectorFromString(@"refreshCards");

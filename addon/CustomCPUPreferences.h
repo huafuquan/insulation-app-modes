@@ -64,10 +64,10 @@ static inline BOOL INChargingRestoresDefault(NSDictionary *prefs, UIDeviceBatter
 // Higher priority rules only. nil means continue to app/default arbitration.
 static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL connectedCall, float level) {
     if (![prefs[INCustomCPUEnabledKey] boolValue]) return nil;
-    id lockMode = prefs[INLockModeKey];
-    if (locked && INCustomCPUValidMode(lockMode)) return lockMode;
     id callMode = prefs[INCallModeKey];
     if (connectedCall && INCustomCPUValidMode(callMode)) return callMode;
+    id lockMode = prefs[INLockModeKey];
+    if (locked && INCustomCPUValidMode(lockMode)) return lockMode;
     BOOL known = isfinite(level) && level >= 0 && level <= 1;
     NSInteger low = INRuleThreshold(prefs, INLowBatteryThresholdKey);
     id lowMode = prefs[INLowBatteryModeKey];

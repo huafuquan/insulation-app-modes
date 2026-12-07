@@ -1,5 +1,6 @@
 #pragma once
 #import "CustomCPUPreferences.h"
+#import "ManualIntent.h"
 #import <CoreFoundation/CoreFoundation.h>
 // Observer owns this coordinator on SpringBoard main queue. UI never writes state.
 static NSString *INGlobalPath(void) {
@@ -20,13 +21,18 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
  NSDictionary *state=INReadDictionary(INStatePath());
  if (!state && [[NSFileManager defaultManager] fileExistsAtPath:INStatePath()]) return NO;
  NSString *saved=state[@"defaultMode"];
- BOOL enabled=[prefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [prefs[INCustomCPUEnabledKey] boolValue];
- if (!INCustomCPUValidMode(saved) && !enabled && !INCustomCPUValidMode(prefs[@"homeCPUMode"])) return NO;
+
+ 
+ if (!INCustomCPUValidMode(saved)) {
+  NSDictionary *intent=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
+  saved=intent[@"mode"] ?: prefs[@"homeCPUMode"];
+ }
  if (!INCustomCPUValidMode(saved)) {
   saved=INReadDictionary(INGlobalPath())[@"thermalPowerMode"];
   if (!INCustomCPUValidMode(saved)) return NO;
  }
- NSString *request=prefs[@"homeCPUMode"];
+ NSDictionary *intent=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
+ NSString *request=intent ? intent[@"mode"] : prefs[@"homeCPUMode"];
  if (INCustomCPUValidMode(request)) saved=request;
  if (![state[@"defaultMode"] isEqual:saved]) {
   if (![@{@"defaultMode":saved} writeToFile:INStatePath() atomically:YES]) return NO;
@@ -64,6 +70,7 @@ static void INSubmit(NSString *target) {
  // Latest-only coalescing; one owning queue and bounded backoff for failed writes.
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
   inCommitQueued=NO;NSString *wanted=inPending;
+  if (!INCustomCPUValidMode(wanted)) return;
   NSTimeInterval now=NSDate.date.timeIntervalSince1970;
   if (inFailures && now-inLastAttempt<MIN(30.0,(double)(1u<<MIN(inFailures,4u)) ))return;
   NSString *disk=INReadDictionary(INGlobalPath())[@"thermalPowerMode"];

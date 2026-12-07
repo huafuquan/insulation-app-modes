@@ -66,7 +66,7 @@ static INCallState *inCallState;
 static dispatch_source_t inTimer;
 static NSDictionary *inPrefs;
 static NSString *inGlobal;
-static BOOL inQueued;
+static BOOL inQueued, inWasEnabled, inDidEvaluate;
 static void *inAXHandle;
 static void INLoadVisibilityCategory(void) {
     // Image path is in FBScene-ios16.h and iPhoneOS16.5 SDK's AXFrontBoardUtils.tbd.
@@ -95,6 +95,7 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
     *known = INCan(o,key,'B');
     return *known ? ((BOOL(*)(id,SEL))objc_msgSend)(o,NSSelectorFromString(key)) : NO;
 }
+#import "ManualCC.h"
 static void INReload(void) {
     inPrefs = INCustomCPURead();
     BOOL ready=INPrepareDefault(inPrefs);
@@ -128,11 +129,19 @@ static void INEvaluate(void) {
     
     unsigned code = 0;
     @try {
+        INInstallManualCC();
         INReload();
+        BOOL enabled=[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue];
+        BOOL release=inDidEvaluate && inWasEnabled && !enabled;
+        inDidEvaluate=YES; inWasEnabled=enabled;
+        if (!enabled) {
+            // Cancel an older queued automatic decision. Restore only on the edge;
+            // a cold disabled observer never takes ownership of the global mode.
+            inPending=nil;
+            if (release && inGlobal) INPublish(0);
+            return;
+        }
         if (!inGlobal) return;
-        
-        if (![inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
-            ![inPrefs[INCustomCPUEnabledKey] boolValue]) { INPublish(0); return; }
         UIDeviceBatteryState batteryState = UIDevice.currentDevice.batteryState;
         if (INChargingRestoresDefault(inPrefs, batteryState)) {
             INPublish(0); return; // policy-only default; master configuration remains untouched
@@ -141,16 +150,15 @@ static void INEvaluate(void) {
         id lock = INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
         BOOL locked = INFlag(lock,@"isUILocked",&known);
         NSString *rule = INRuleOverride(inPrefs, known && locked, inCallState.known && inCallState.connected, UIDevice.currentDevice.batteryLevel);
-        if (rule) { INPublish(INCode(rule)); return; }
-        // No app override on lock or unknown lock state; battery can still apply.
-        if (!known || locked) { INPublish(0); return; }
+        // App rules outrank other rules only with verified unlocked visibility.
+        if (!known || locked) { INPublish(INCode(rule)); return; }
         id manager = INGet(NSClassFromString(@"FBSceneManager"),@"sharedInstance");
         SEL selector = NSSelectorFromString(@"enumerateScenesWithBlock:");
         NSMethodSignature *sig = [manager methodSignatureForSelector:selector];
         const char *r = sig ? INType(sig.methodReturnType) : NULL;
         const char *a = sig && sig.numberOfArguments == 3 ? INType([sig getArgumentTypeAtIndex:2]) : NULL;
         if (![manager respondsToSelector:selector] || !r || *r!='v' || !a || strcmp(a,"@?")) {
-            INPublish(0); return;
+            INPublish(INCode(rule)); return;
         }
         __block BOOL incomplete = NO, custom = NO;
         __block NSUInteger count = 0;
@@ -201,6 +209,7 @@ static void INEvaluate(void) {
         ((void(*)(id,SEL,id))objc_msgSend)(manager,selector,visit);
         // A partial collection must never silently select a lower mode.
         if (!incomplete && custom && seen.count) code=INCode(winner);
+        else code=INCode(rule);
     } @catch (__unused NSException *e) { code=0; }
     INPublish(code);
 }
@@ -221,8 +230,10 @@ __attribute__((constructor)) static void INObserverStart(void) {
         }
         int token;
         notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
+        notify_register_dispatch(INManualNotify,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
         // Known state-change hints, not a substitute for the bounded fallback poll.
         notify_register_dispatch("com.apple.springboard.lockstate",&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
+        [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INInstallManualCC();}];
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INQueueEvaluation();}];
         inTimer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());

@@ -534,8 +534,14 @@ static char INEntryToggleKey;
     [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 2; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : 4; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 2 ? 6 : 4; }
+- (void)lpmChanged:(UISwitch *)sender {
+    NSArray *keys=@[@"lpmRefresh",@"lpmLock",@"lpmAlways",@"lpmAutoLock",@"lpmColor",@"lpmLowMode"];
+    if(sender.tag<0 || sender.tag>=6)return;
+    BOOL value=sender.on;
+    if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[keys[sender.tag]]=@(value);})) {sender.on=!value;INError(self);}
+}
 - (void)chargingChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[INChargingDefaultKey] = @(value); })) { sender.on = !value; INError(self); }
@@ -559,6 +565,17 @@ static char INEntryToggleKey;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    if (path.section == 2) {
+        NSArray *keys=@[@"lpmRefresh",@"lpmLock",@"lpmAlways",@"lpmAutoLock",@"lpmColor",@"lpmLowMode"];
+        NSArray *titles=@[@"解除省电模式帧率限制",@"锁屏自动开启省电模式",@"始终开启省电模式",@"解除省电模式锁屏时间限制",@"隐藏省电模式电池颜色",@"低频模式自动开启省电模式"];
+        UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        cell.backgroundColor=INEntryBackground(); cell.selectionStyle=UITableViewCellSelectionStyleNone;
+        cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();cell.textLabel.numberOfLines=2;
+        UISwitch *toggle=[UISwitch new];toggle.tag=path.row;toggle.onTintColor=INOrange();toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
+        // Evidence insufficient: explicit disabled UI, not pretend-effective controls.
+        if(path.row==3 || path.row==4) {toggle.enabled=NO;cell.detailTextLabel.text=@"接口证据不足，尚未实现";}
+        [toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
+    }
     if (path.section == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -801,7 +818,7 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     // Capability/ABI gate, never a package-version gate. Verify every replacement
     // against the audited Objective-C signatures before touching any IMP.
     Method prefsMethod = class_getInstanceMethod(root, NSSelectorFromString(@"insPrefs"));
-    if (strcmp(method_getTypeEncoding(specs), "@16@0:8") ||
+    if (!prefsMethod || strcmp(method_getTypeEncoding(specs), "@16@0:8") ||
         strcmp(method_getTypeEncoding(height), "d32@0:8@16@24") ||
         strcmp(method_getTypeEncoding(select), "v24@0:8@16") ||
         strcmp(method_getTypeEncoding(current), "@16@0:8") ||

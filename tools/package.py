@@ -4,7 +4,7 @@ from pathlib import Path
 stage=Path('stage'); dest=stage/'Library/MobileSubstrate/DynamicLibraries'
 if stage.exists(): shutil.rmtree(stage)
 dest.mkdir(parents=True)
-filters={'InsulationCustomCPUUI':{'Bundles':['com.apple.Preferences']},'InsulationAppModeObserver':{'Executables':['SpringBoard']}}
+filters={'InsulationCustomCPUUI':{'Bundles':['com.apple.Preferences']},'InsulationAppModeObserver':{'Executables':['SpringBoard']},'InsulationLPMRefresh':{'Executables':['backboardd']}}
 for name,filt in filters.items():
  shutil.copy2(Path('out/dylibs')/(name+'.dylib'),dest/(name+'.dylib'))
  os.chmod(dest/(name+'.dylib'),0o755)
@@ -12,7 +12,7 @@ for name,filt in filters.items():
 control=stage/'DEBIAN'; control.mkdir()
 (control/'control').write_text('''Package: io.github.huafuquan.insulation-appmodes
 Name: Insulation App Modes Add-on
-Version: 0.1.43.5+appmode23
+Version: 0.1.43.5+appmode24
 Architecture: iphoneos-arm64e
 Maintainer: huafuquan
 Section: Tweaks

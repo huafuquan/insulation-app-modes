@@ -11,14 +11,14 @@ mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
 plutil -p "$SDK/SDKSettings.plist"
-for test in a12 a13 global ui_lifecycle policy manual_native battery_native a23; do
+for test in a12 a13 global ui_lifecycle policy manual_native battery_native a24; do
  python3 "tests/test_$test.py"
 done
 python3 tests/current_a20_suite.py
 # Historical discovery is evidence only: old snapshots deliberately assert obsolete UI.
 python3 -m unittest discover -s tests -v > out/logs/historical-discovery.log 2>&1 && old=0 || old=$?
 echo "Historical discovery exit: $old (obsolete visual snapshots; retained intact)"
-for spec in UI.m:InsulationCustomCPUUI Observer.mm:InsulationAppModeObserver; do
+for spec in UI.m:InsulationCustomCPUUI Observer.mm:InsulationAppModeObserver LPMRefresh.m:InsulationLPMRefresh; do
  src=${spec%%:*}; name=${spec#*:}
  extra=(); driver=clang; frameworks=(-framework Foundation -lobjc)
  if [[ "$src" == *.mm ]]; then driver=clang++; extra=(-std=c++17); fi
@@ -37,5 +37,5 @@ python3 tools/package.py
 python3 tools/verify.py
 tar -cf out/package-tree-signed.tar stage
 # No generated binaries/cache/staging in source. All tests/history retained.
-tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-appmode23-cloud-source.tar.gz .
+tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-appmode24-cloud-source.tar.gz .
 echo 'CLOUD_COMPILE_COMPLETE; no install or respring performed'

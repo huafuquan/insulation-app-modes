@@ -30,6 +30,7 @@ static void INInstallManualCC(void) {
  Method resolve=class_getInstanceMethod(c,NSSelectorFromString(@"modeForMenuItemView:"));
  if(!c||!b||!a||!resolve||!class_getInstanceMethod(c,NSSelectorFromString(@"modeValues")))return;
  if(method_getNumberOfArguments(b)!=4||method_getNumberOfArguments(a)!=3||method_getNumberOfArguments(resolve)!=3)return;
+ if(strcmp(method_getTypeEncoding(b),"v32@0:8@16@24") || strcmp(method_getTypeEncoding(a),"v24@0:8@16") || strcmp(method_getTypeEncoding(resolve),"@24@0:8@16") || strcmp(method_getTypeEncoding(class_getInstanceMethod(c,NSSelectorFromString(@"modeValues"))),"@16@0:8"))return;
  INCCButtonOriginal=(void(*)(id,SEL,id,id))method_getImplementation(b);
  INCCActionOriginal=(void(*)(id,SEL,id))method_getImplementation(a);
  class_replaceMethod(c,NSSelectorFromString(@"buttonTapped:forEvent:"),(IMP)INCCButton,method_getTypeEncoding(b));

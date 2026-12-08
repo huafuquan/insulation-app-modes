@@ -97,6 +97,7 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
     return *known ? ((BOOL(*)(id,SEL))objc_msgSend)(o,NSSelectorFromString(key)) : NO;
 }
 #import "ManualCC.h"
+#import "LPMPolicy.h"
 static void INReload(void) {
     inPrefs = INCustomCPURead();
     BOOL ready=INPrepareDefault(inPrefs);
@@ -128,6 +129,7 @@ static void INPublish(unsigned code) {
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
     
+    INLPMEvaluate();
     unsigned code = 0;
     @try {
         INInstallManualCC();

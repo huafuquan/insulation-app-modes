@@ -27,8 +27,9 @@ static void INLPMEvaluate(void) {
  UIDeviceBatteryState state=UIDevice.currentDevice.batteryState;
  BOOL external=state==UIDeviceBatteryStateCharging || state==UIDeviceBatteryStateFull;
  NSDictionary *native=INReadDictionary(INGlobalPath());
- // Respect original reset/suspension. Never clear it, never resume native automation.
- if ([native[@"thermalOverridesSuspended"] boolValue]) return;
+ // Thermal suspension is not system LPM ownership. In particular Charging/Full
+ // must still force OFF, and no automation means leave manual system LPM alone.
+ // This policy never writes/clears thermalOverridesSuspended.
  // Use only actual on-disk committed mode, not planned/pending/default intent.
  int desired=INLPMDecision(p,external,known && locked,[native[@"thermalPowerMode"] isEqual:@"lowPower"]);
  if(desired<0) {inLPMFailures=0;inLPMNext=0;return;}

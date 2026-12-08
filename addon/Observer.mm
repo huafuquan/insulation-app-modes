@@ -6,6 +6,7 @@
 #import <notify.h>
 #import <dlfcn.h>
 #import "CustomCPUPreferences.h"
+static void INQueueEvaluation(void);
 #import "GlobalPolicy.h"
 #import "BatteryManual.h"
 #include <string.h>
@@ -13,6 +14,7 @@
 // Public SDK CXCallObserver/CXCall only. Ringing/dialing does not count;
 // connected, non-ended calls (including held calls) count. Unknown fails closed.
 static void INQueueEvaluation(void);
+static void INQueueLPMEvaluation(void);
 @interface INCallState : NSObject <CXCallObserverDelegate> {
     int _refreshPending;
 }
@@ -98,6 +100,18 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
 }
 #import "ManualCC.h"
 #import "LPMPolicy.h"
+static BOOL inLPMQueued;
+static void INQueueLPMEvaluation(void) {
+    if (inLPMQueued) return;
+    inLPMQueued=YES;
+    // Thermal latest-only commit is 350ms. Never call a synchronous system setter
+    // before consuming a new manual revision / committing its thermal decision.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        inLPMQueued=NO;
+        if (inCommitQueued) {INQueueLPMEvaluation();return;}
+        INLPMEvaluate();
+    });
+}
 static void INReload(void) {
     inPrefs = INCustomCPURead();
     BOOL ready=INPrepareDefault(inPrefs);
@@ -129,10 +143,11 @@ static void INPublish(unsigned code) {
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
     
-    INLPMEvaluate();
+    INQueueLPMEvaluation();
     unsigned code = 0;
     @try {
         INInstallManualCC();
+        INManualResume();
         INReload();
         INBatteryUpdate(inPrefs, UIDevice.currentDevice.batteryLevel);
         BOOL enabled=[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue];
@@ -224,6 +239,7 @@ static void INQueueEvaluation(void) {
 }
 __attribute__((constructor)) static void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
+    INManualResumeStart();
     INBatteryStart();
     dispatch_async(dispatch_get_main_queue(),^{
         INLoadVisibilityCategory();

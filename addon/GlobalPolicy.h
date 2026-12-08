@@ -16,6 +16,11 @@ static NSString *inDefault, *inPending, *inLastCommitted;
 static BOOL inCommitQueued, inCaptured;
 static NSTimeInterval inLastAttempt;
 static unsigned inFailures;
+static NSString *inDecisionRevision;
+static NSString *INCurrentRevision(void) {
+ id r=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent])[@"revision"];
+ return [r isKindOfClass:NSString.class] ? r : @"";
+}
 // Dedicated state survives SpringBoard exit/restart. Never recapture a temporary global.
 static BOOL INPrepareDefault(NSDictionary *prefs) {
  NSDictionary *state=INReadDictionary(INStatePath());
@@ -41,12 +46,15 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
 }
 // Port of ScreenCore Helper drawer76 actual-cloud-source/SCHInsulation76.inc IN76Write.
 // Extend validation to original off mode. Always fresh merge one key and read back.
-static BOOL INWriteGlobal(NSString *target) {
+static BOOL INWriteGlobalMode(NSString *target, NSString *manualRevision) {
  NSDictionary *fresh=INReadDictionary(INGlobalPath());
+ NSDictionary *intent=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
+ BOOL resume=manualRevision.length && [intent[@"revision"] isEqual:manualRevision] && [intent[@"source"] isEqual:@"arc"] && [intent[@"mode"] isEqual:target];
  // New originals persist reset's stop flag. Automation must never undo an explicit
  // native-restore/reset; the original manual mode selector is the resume authority.
- if (!fresh || [fresh[@"thermalOverridesSuspended"] boolValue] || !INCustomCPUValidMode(target)) { return NO; }
+ if (!fresh || ([fresh[@"thermalOverridesSuspended"] boolValue] && !resume) || !INCustomCPUValidMode(target)) { return NO; }
  NSMutableDictionary *merged=[fresh mutableCopy];merged[@"thermalPowerMode"]=target;
+ if (resume) merged[@"thermalOverridesSuspended"]=@NO;
  if (![merged writeToFile:INGlobalPath() atomically:YES]) { return NO; }
  if (![INReadDictionary(INGlobalPath())[@"thermalPowerMode"] isEqual:target]) { return NO; }
  
@@ -64,14 +72,35 @@ static BOOL INWriteGlobal(NSString *target) {
  CFNotificationCenterPostNotification(center,CFSTR("com.doimty.insulation-restartThermalMonitor"),NULL,NULL,true);
  return YES; // CF API has no ACK.
 }
+static BOOL INWriteGlobal(NSString *target) { return INWriteGlobalMode(target,nil); }
+static NSString *inResumeSeen, *inResumePending;
+static void INManualResumeStart(void) { inResumeSeen=INCurrentRevision(); }
+static void INManualResume(void) {
+ NSString *revision=INCurrentRevision();
+ if (![revision isEqual:inResumeSeen]) {
+  inResumeSeen=revision; inResumePending=revision;
+  inPending=nil; inFailures=0; // invalidate old queued automatic/backoff state
+ }
+ if (!inResumePending.length) return;
+ NSDictionary *intent=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
+ NSDictionary *native=INReadDictionary(INGlobalPath());
+ if (![intent[@"source"] isEqual:@"arc"] || ![native[@"thermalOverridesSuspended"] boolValue]) {inResumePending=nil;return;}
+ // Resume is an explicit tap, independent of automation master or charging policy.
+ // After it, normal rules (including charging exemption) still arbitrate unchanged.
+ if (INWriteGlobalMode(intent[@"mode"],inResumePending)) inResumePending=nil;
+}
 static void INSubmit(NSString *target) {
  if (!inCaptured || !INCustomCPUValidMode(target))return;
  inPending=target;
+ inDecisionRevision=INCurrentRevision();
  if (inCommitQueued)return;
  inCommitQueued=YES;
  // Latest-only coalescing; one owning queue and bounded backoff for failed writes.
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
   inCommitQueued=NO;NSString *wanted=inPending;
+  // A manual tap after the scene/battery pass invalidates the entire old decision,
+  // not just its default. Re-evaluate suppression and visibility from fresh inputs.
+  if (![inDecisionRevision isEqual:INCurrentRevision()]) {inPending=nil; INQueueEvaluation(); return;}
   if ([wanted isEqual:inDefault]) { INPrepareDefault(INCustomCPURead()); wanted=inDefault; }
   if (!INCustomCPUValidMode(wanted)) return;
   NSTimeInterval now=NSDate.date.timeIntervalSince1970;

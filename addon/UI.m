@@ -535,9 +535,9 @@ static char INEntryToggleKey;
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 3; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 2 ? 6 : 4; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 1 ? 6 : 4; }
 - (void)lpmChanged:(UISwitch *)sender {
-    NSArray *keys=@[@"lpmRefresh",@"lpmLock",@"lpmAlways",@"lpmAutoLock",@"lpmColor",@"lpmLowMode"];
+    NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmAutoLock",@"lpmColor",@"lpmRefresh"];
     if(sender.tag<0 || sender.tag>=6)return;
     BOOL value=sender.on;
     if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[keys[sender.tag]]=@(value);})) {sender.on=!value;INError(self);}
@@ -565,9 +565,9 @@ static char INEntryToggleKey;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    if (path.section == 2) {
-        NSArray *keys=@[@"lpmRefresh",@"lpmLock",@"lpmAlways",@"lpmAutoLock",@"lpmColor",@"lpmLowMode"];
-        NSArray *titles=@[@"解除省电模式帧率限制",@"锁屏自动开启省电模式",@"始终开启省电模式",@"解除省电模式锁屏时间限制",@"隐藏省电模式电池颜色",@"低频模式自动开启省电模式"];
+    if (path.section == 1) {
+        NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmAutoLock",@"lpmColor",@"lpmRefresh"];
+        NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色",@"解除省电模式帧率限制"];
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         cell.backgroundColor=INEntryBackground(); cell.selectionStyle=UITableViewCellSelectionStyleNone;
         cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();cell.textLabel.numberOfLines=2;
@@ -580,11 +580,11 @@ static char INEntryToggleKey;
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.backgroundColor = INEntryBackground();
-        cell.textLabel.text = @"充电解除限制"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
+        cell.textLabel.text = @"充电解除所有限制条件"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
         cell.textLabel.adjustsFontSizeToFitWidth = YES; cell.textLabel.minimumScaleFactor = 0.65; cell.textLabel.numberOfLines = 1;
         UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INOrange();
         id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
-        toggle.accessibilityLabel = @"充电解除限制"; toggle.accessibilityHint = @"接电时恢复主页 CPU 默认，而非无限性能；受温控自定义总开关控制";
+        toggle.accessibilityLabel = @"充电解除所有限制条件"; toggle.accessibilityHint = @"接电或充满时优先解除自动规则并关闭系统省电；温控恢复手动默认而非强制无限性能";
         [toggle addTarget:self action:@selector(chargingChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = toggle;
         return cell;
@@ -594,7 +594,7 @@ static char INEntryToggleKey;
     NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INCallModeKey : ruleRow == 2 ? INBatteryModeKey : INLowBatteryModeKey;
     NSString *thresholdKey = ruleRow == 3 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
+    NSString *title = ruleRow == 0 ? @"系统锁屏自动开启模式" : ruleRow == 1 ? @"系统通话自动开启模式" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
     cell.ruleTitle.accessibilityHint = ruleRow < 2 ? @"未选模式时禁用" : @"点击编辑电量阈值";

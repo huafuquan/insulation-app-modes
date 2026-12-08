@@ -2,6 +2,14 @@ from pathlib import Path
 import unittest,sys,tempfile,subprocess
 R=Path(__file__).resolve().parents[1]
 class A26(unittest.TestCase):
+ def test_menu_order(self):
+  s=(R/'addon/UI.m').read_text()
+  keys='@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"]'
+  self.assertEqual(s.count(keys),2)
+  self.assertIn('@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色"]',s)
+  self.assertIn('section == 0 ? 1 : section == 1 ? 6 : 4',s)
+  self.assertIn('if(path.row==4) cell.detailTextLabel',s)
+  self.assertIn('if(path.row==5) cell.detailTextLabel',s)
  def test_scope(self):
   v=(R/'addon/LPMVisual.m').read_text();self.assertNotIn('MCBatterySaverMode',v)
   self.assertIn('idleOrig(self,cmd,autoLock?NO:input)',v)

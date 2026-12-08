@@ -537,7 +537,7 @@ static char INEntryToggleKey;
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 3; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 1 ? 6 : 4; }
 - (void)lpmChanged:(UISwitch *)sender {
-    NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmAutoLock",@"lpmColor",@"lpmRefresh"];
+    NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"];
     if(sender.tag<0 || sender.tag>=6)return;
     BOOL value=sender.on;
     if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[keys[sender.tag]]=@(value);})) {sender.on=!value;INError(self);}
@@ -566,15 +566,15 @@ static char INEntryToggleKey;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section == 1) {
-        NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmAutoLock",@"lpmColor",@"lpmRefresh"];
-        NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色",@"解除省电模式帧率限制"];
+        NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"];
+        NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色"];
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         cell.backgroundColor=INEntryBackground(); cell.selectionStyle=UITableViewCellSelectionStyleNone;
         cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();cell.textLabel.numberOfLines=2;
         UISwitch *toggle=[UISwitch new];toggle.tag=path.row;toggle.onTintColor=INOrange();toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
-        // Evidence insufficient: explicit disabled UI, not pretend-effective controls.
-        if(path.row==3) cell.detailTextLabel.text=@"设置页重开生效；锁屏策略下次更新生效";
-        if(path.row==4) cell.detailTextLabel.text=@"SpringBoard 电池视图；保留系统真实省电状态";
+        // Presentation order is independent of the persisted preference names.
+        if(path.row==4) cell.detailTextLabel.text=@"设置页重开生效；锁屏策略下次更新生效";
+        if(path.row==5) cell.detailTextLabel.text=@"SpringBoard 电池视图；保留系统真实省电状态";
         [toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
     }
     if (path.section == 0) {

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 if [ -z "${SDK:-}" ]; then
  git clone --filter=blob:none --no-checkout https://github.com/theos/sdks.git .sdk
  git -C .sdk sparse-checkout set iPhoneOS16.5.sdk
- git -C .sdk checkout 0222fd5413cf4b9af096f37b4621afa2988572f7
+ git -C .sdk checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
  SDK="$PWD/.sdk/iPhoneOS16.5.sdk"
 fi
 mkdir -p out/dylibs out/logs out/unstripped

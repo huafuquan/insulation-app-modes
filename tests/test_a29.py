@@ -19,7 +19,7 @@ t=t.replace('assert(INManualWrite(dir,@"lowPower",@"arc"));INBatteryUpdate(p,.9f
 exec(compile(t,str(R/'tests/test_battery_native.py'),'exec'))
 
 # Prove the unknown-sample protocol defect against the exact a26 header.
-base=subprocess.check_output(['git','show','3c47f1678b9597260c81982ef1f7a2eb97a861fd:addon/BatteryManual.h'],cwd=R,text=True)
+base=(R/'tests/fixtures/a26-BatteryManual.h').read_text()
 current=(R/'addon/BatteryManual.h').read_text()
 assert base!=current
 # Harness uses unchanged production ManualIntent plus BatteryManual and native plist IO.

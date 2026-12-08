@@ -101,7 +101,8 @@ static void INSubmit(NSString *target) {
   // A manual tap after the scene/battery pass invalidates the entire old decision,
   // not just its default. Re-evaluate suppression and visibility from fresh inputs.
   if (![inDecisionRevision isEqual:INCurrentRevision()]) {inPending=nil; INQueueEvaluation(); return;}
-  if ([wanted isEqual:inDefault]) { INPrepareDefault(INCustomCPURead()); wanted=inDefault; }
+  // Default and automatic targets may have identical mode strings. Do not infer
+  // decision provenance from equality. A revision change invalidates either above.
   if (!INCustomCPUValidMode(wanted)) return;
   NSTimeInterval now=NSDate.date.timeIntervalSince1970;
   if (inFailures && now-inLastAttempt<MIN(30.0,(double)(1u<<MIN(inFailures,4u)) ))return;

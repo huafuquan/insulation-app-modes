@@ -5,7 +5,7 @@ class A24(unittest.TestCase):
  def test_preserve_pause_and_safe_ui(self):
   self.assertIn('thermalOverridesSuspended',(R/'addon/LPMPolicy.h').read_text())
   self.assertIn('if (!prefsMethod ||',(R/'addon/UI.m').read_text())
-  self.assertIn('Version: 0.1.43.5+appmode25',(R/'tools/package.py').read_text())
+  self.assertIn('Version: 0.1.43.5+appmode26',(R/'tools/package.py').read_text())
  def test_frozen_refresh_guards(self):
   s=(R/'addon/LPMRefresh.m').read_text()
   for x in ['iPhone15,3','20C65','0x27a290','pthread_setspecific','scope && self==LPMProcessInfo','LPMQuartzCoreMatches','notify_register_dispatch','LPMConfigPath']:

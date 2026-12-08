@@ -573,7 +573,8 @@ static char INEntryToggleKey;
         cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();cell.textLabel.numberOfLines=2;
         UISwitch *toggle=[UISwitch new];toggle.tag=path.row;toggle.onTintColor=INOrange();toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
         // Evidence insufficient: explicit disabled UI, not pretend-effective controls.
-        if(path.row==3 || path.row==4) {toggle.enabled=NO;cell.detailTextLabel.text=@"接口证据不足，尚未实现";}
+        if(path.row==3) cell.detailTextLabel.text=@"设置页重开生效；锁屏策略下次更新生效";
+        if(path.row==4) cell.detailTextLabel.text=@"SpringBoard 电池视图；保留系统真实省电状态";
         [toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
     }
     if (path.section == 0) {

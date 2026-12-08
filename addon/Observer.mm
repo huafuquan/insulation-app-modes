@@ -136,7 +136,20 @@ static NSString *INBundle(id scene) {
     return bundle;
 }
 static NSString *inEvaluationRevision;
+// Ownership is acquired by an actual rule match, never by the master switch.
+// A nil decision releases an earlier rule once; otherwise it is read-only.
+static BOOL inRuleOwned, inRestoring;
+static NSString *inRestoreRevision, *inOwnerRevision;
 static void INPublish(unsigned code) {
+    BOOL matched=code!=0;
+    BOOL releasing=inRuleOwned && !matched && [inOwnerRevision isEqual:INCurrentRevision()];
+    if (matched) inOwnerRevision=inEvaluationRevision;
+    if (releasing) {inRestoring=YES;inRestoreRevision=inEvaluationRevision;}
+    if (inRestoring && ![inRestoreRevision isEqual:INCurrentRevision()]) inRestoring=NO;
+    if (inRestoring && !inCommitQueued && [INReadDictionary(INGlobalPath())[@"thermalPowerMode"] isEqual:inGlobal]) inRestoring=NO;
+    inRuleOwned=matched;
+    if (matched) inRestoring=NO;
+    if (!matched && !inRestoring) { inPending=nil; inDecisionRevision=nil; return; }
     if (![inEvaluationRevision isEqual:INCurrentRevision()]) {inPending=nil;INQueueEvaluation();return;}
     NSString *target=code==1 ? @"off" : code==2 ? @"lowPower" : code==3 ? @"fullPower" : inGlobal;
     

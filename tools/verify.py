@@ -3,7 +3,7 @@ import json,struct,subprocess,plistlib
 from pathlib import Path
 from macho import slices
 ROOT=Path('stage/Library/MobileSubstrate/DynamicLibraries')
-filters={'InsulationCustomCPUUI':{'Bundles':['com.apple.Preferences']},'InsulationAppModeObserver':{'Executables':['SpringBoard']},'InsulationLPMRefresh':{'Executables':['backboardd']}}
+filters={'InsulationCustomCPUUI':{'Bundles':['com.apple.Preferences']},'InsulationAppModeObserver':{'Executables':['SpringBoard']},'InsulationLPMRefresh':{'Executables':['backboardd']},'InsulationLPMVisual':{'Bundles':['com.apple.springboard','com.apple.Preferences']}}
 report={}
 for name,filt in filters.items():
  p=ROOT/(name+'.dylib'); data=p.read_bytes(); info=[]
@@ -22,6 +22,6 @@ for name,filt in filters.items():
  report[name]=info
  with Path('out/logs/macho.txt').open('a') as log:
   for cmd in [['xcrun','lipo','-info'],['xcrun','otool','-L'],['codesign','--verify','--strict','--verbose=2']]: subprocess.run(cmd+[str(p)],stdout=log,stderr=log,check=True)
-assert len(list(ROOT.iterdir()))==6
+assert len(list(ROOT.iterdir()))==8
 Path('out/logs/verify.json').write_text(json.dumps(report,indent=2))
 print('PASS: standalone addon, no original path collision, precise filters, genuine arm64e only, signed binaries')

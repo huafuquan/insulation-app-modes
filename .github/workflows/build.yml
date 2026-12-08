@@ -1,4 +1,4 @@
-name: appmode25 cloud arm64e
+name: appmode26 cloud arm64e
 on:
   workflow_dispatch:
 permissions:
@@ -8,12 +8,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Compile sign and verify a25
+      - name: Compile sign and verify a26
         run: bash tools/build-macos.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: appmode25-signed-compile
+          name: appmode26-signed-compile
           path: out/
   package:
     needs: compile
@@ -22,23 +22,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: appmode25-signed-compile
+          name: appmode26-signed-compile
           path: compiled
       - name: Package only verified cloud signatures
         run: |
           set -euo pipefail
           tar xf compiled/package-tree-signed.tar
           mkdir -p dist
-          dpkg-deb --root-owner-group -Zxz -b stage dist/io.github.huafuquan.insulation-appmodes_0.1.43.5+appmode25_iphoneos-arm64e.deb
+          dpkg-deb --root-owner-group -Zxz -b stage dist/io.github.huafuquan.insulation-appmodes_0.1.43.5+appmode26_iphoneos-arm64e.deb
           dpkg-deb -I dist/*.deb > dist/deb-control.txt
           dpkg-deb -c dist/*.deb > dist/deb-contents.txt
-          git archive --format=tar.gz -o dist/insulation-appmode25-cloud-source.tar.gz HEAD
+          git archive --format=tar.gz -o dist/insulation-appmode26-cloud-source.tar.gz HEAD
           git rev-parse HEAD > dist/COMMIT.txt
           cp -a compiled/logs dist/
           cp -a compiled/dylibs dist/
           (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: appmode25-deb-source-verification
+          name: appmode26-deb-source-verification
           path: dist/
           retention-days: 30

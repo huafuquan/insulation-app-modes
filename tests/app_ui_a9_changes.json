@@ -1,0 +1,18 @@
+[
+  [
+    "",
+    "UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INPink(); clear.layer.cornerRadius = 12;\n    [clear setTitle:@\"全不选\" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];\n    clear.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @\"清空所有应用模式，不受搜索影响；保留电量和锁屏规则\";\n    [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;\n    [clear addTarget:self action:@selector(clearAllApps:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:clear];\n    for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }\n    "
+  ],
+  [
+    "NO",
+    "b.tag == 3"
+  ],
+  [
+    "",
+    "b.tag == 3 || "
+  ],
+  [
+    "",
+    "clearAllApps:(UIButton *)sender {\n    (void)sender;\n    if ([self saveModes:^(NSMutableDictionary *modes) { [modes removeAllObjects]; }]) {\n        self.stateLabel.text = @\"已清空全部应用覆盖。应用跟随默认；已启用的电量或锁屏规则仍有效。\";\n    }\n    [self.tableView reloadData];\n}\n- (void)"
+  ]
+]

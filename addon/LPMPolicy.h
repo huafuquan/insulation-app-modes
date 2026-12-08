@@ -1,0 +1,49 @@
+#pragma once
+// Backend evidence: ScreenCore 1.1.6 SCLowPowerModeToolToggle 0x12178,
+// _PMLowPowerMode/sharedInstance/getPowerMode/setPowerMode:fromSource:.
+// No inferred setter is called unless its complete runtime signature matches.
+static unsigned inLPMFailures;
+static NSTimeInterval inLPMNext;
+static int INLPMDecision(NSDictionary *p, BOOL external, BOOL locked, BOOL low) {
+ if ([p[INChargingDefaultKey] boolValue] && external) return 0;
+ if ([p[@"lpmAlways"] boolValue]) return 1;
+ BOOL lock=[p[@"lpmLock"] boolValue], mode=[p[@"lpmLowMode"] boolValue];
+ if (!lock && !mode) return -1;
+ return (lock && locked) || (mode && low);
+}
+static BOOL INLPMSetterMatches(id manager, SEL sel) {
+ NSMethodSignature *s=[manager methodSignatureForSelector:sel];
+ if (![manager respondsToSelector:sel] || !s || s.numberOfArguments!=4) return NO;
+ const char *r=INType(s.methodReturnType), *a=INType([s getArgumentTypeAtIndex:2]), *b=INType([s getArgumentTypeAtIndex:3]);
+ // ARM64 NSInteger is q, object is @. Boolean status only; unknown fails closed.
+ return r && (!strcmp(r,"B") || !strcmp(r,"c")) && a && !strcmp(a,"q") && b && !strcmp(b,"@");
+}
+static void INLPMEvaluate(void) {
+ NSCAssert(NSThread.isMainThread,@"LPM main-thread owner");
+ NSDictionary *p=INCustomCPURead();
+ BOOL known=NO;
+ id lock=INGet(NSClassFromString(@"SBLockScreenManager"),@"sharedInstance");
+ BOOL locked=INFlag(lock,@"isUILocked",&known);
+ UIDeviceBatteryState state=UIDevice.currentDevice.batteryState;
+ BOOL external=state==UIDeviceBatteryStateCharging || state==UIDeviceBatteryStateFull;
+ NSDictionary *native=INReadDictionary(INGlobalPath());
+ // Respect original reset/suspension. Never clear it, never resume native automation.
+ if ([native[@"thermalOverridesSuspended"] boolValue]) return;
+ // Use only actual on-disk committed mode, not planned/pending/default intent.
+ int desired=INLPMDecision(p,external,known && locked,[native[@"thermalPowerMode"] isEqual:@"lowPower"]);
+ if(desired<0) {inLPMFailures=0;inLPMNext=0;return;}
+ if(NSProcessInfo.processInfo.lowPowerModeEnabled==(BOOL)desired) {inLPMFailures=0;inLPMNext=0;return;}
+ NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+ if(now<inLPMNext)return;
+ // Framework retained for process lifetime. Missing class / entitlement -> bounded retry.
+ static void *handle;
+ if(!handle)handle=dlopen("/System/Library/PrivateFrameworks/LowPowerMode.framework/LowPowerMode",RTLD_LAZY|RTLD_LOCAL);
+ id manager=INGet(NSClassFromString(@"_PMLowPowerMode"),@"sharedInstance");
+ SEL setter=NSSelectorFromString(@"setPowerMode:fromSource:");
+ @try {
+  if(INLPMSetterMatches(manager,setter)) ((BOOL(*)(id,SEL,NSInteger,id))objc_msgSend)(manager,setter,(NSInteger)desired,@"SpringBoard");
+ } @catch(__unused NSException *e) {}
+ // Do not trust the setter return value as an ACK. Re-read public system state.
+ if(NSProcessInfo.processInfo.lowPowerModeEnabled==(BOOL)desired) {inLPMFailures=0;inLPMNext=now+1;}
+ else {inLPMFailures=MIN(inLPMFailures+1,6u);inLPMNext=now+MIN(60.0,(double)(1u<<inLPMFailures));}
+}

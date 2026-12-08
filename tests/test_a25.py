@@ -24,7 +24,7 @@ static BOOL INCustomCPUValidMode(id m){return [@[@"off",@"lowPower",@"fullPower"
 '''
   body=r'''
 static NSDictionary *native(void){return INReadDictionary(INGlobalPath());}
-static void seed(BOOL suspended){assert([@{@"thermalPowerMode":@"fullPower",@"thermalOverridesSuspended":@(suspended),@"cpu":@YES,@"gpu":@NO,@"unrelated":@42} writeToFile:INGlobalPath() atomically:YES]);}
+static void seed(BOOL suspended){assert(([@{@"thermalPowerMode":@"fullPower",@"thermalOverridesSuspended":@(suspended),@"cpu":@YES,@"gpu":@NO,@"unrelated":@42} writeToFile:INGlobalPath() atomically:YES]));}
 int main(){@autoreleasepool{
  directory=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
  assert([[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil]);

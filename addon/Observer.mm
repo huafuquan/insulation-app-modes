@@ -135,7 +135,9 @@ static NSString *INBundle(id scene) {
     if (![bundle isKindOfClass:NSString.class] || ![bundle length]) return nil;
     return bundle;
 }
+static NSString *inEvaluationRevision;
 static void INPublish(unsigned code) {
+    if (![inEvaluationRevision isEqual:INCurrentRevision()]) {inPending=nil;INQueueEvaluation();return;}
     NSString *target=code==1 ? @"off" : code==2 ? @"lowPower" : code==3 ? @"fullPower" : inGlobal;
     
     INSubmit(target);
@@ -148,6 +150,7 @@ static void INEvaluate(void) {
     @try {
         INInstallManualCC();
         INManualResume();
+        inEvaluationRevision=INCurrentRevision();
         INReload();
         INBatteryUpdate(inPrefs, UIDevice.currentDevice.batteryLevel);
         BOOL enabled=[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue];

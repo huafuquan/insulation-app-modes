@@ -573,8 +573,8 @@ static char INEntryToggleKey;
         cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();cell.textLabel.numberOfLines=2;
         UISwitch *toggle=[UISwitch new];toggle.tag=path.row;toggle.onTintColor=INOrange();toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
         // Presentation order is independent of the persisted preference names.
-        if(path.row==4) cell.detailTextLabel.text=@"设置页重开生效；锁屏策略下次更新生效";
-        if(path.row==5) cell.detailTextLabel.text=@"SpringBoard 电池视图；保留系统真实省电状态";
+
+
         [toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
     }
     if (path.section == 0) {
@@ -730,7 +730,7 @@ static NSString *INUIStoredDefault(void) {
     return INCustomCPUValidMode(saved) ? saved : nil;
 }
 static NSString *INCurrentMode(id self, SEL selector) {
-    return INUIStoredDefault() ?: INOriginalCurrentMode(self,selector);
+    return INOriginalCurrentMode(self,selector);
 }
 static void INSelectMode(id self, SEL selector, NSString *mode) {
     if (!INCustomCPUValidMode(mode)) { INOriginalSelectMode(self,selector,mode); return; }
@@ -791,9 +791,18 @@ static CGFloat INHeight(id self, SEL selector, UITableView *table, NSIndexPath *
 // Vendor viewDidLoad (0x4080) sets title then largeTitleDisplayMode=Always
 // at 0x40d8. Override only this verified root's item after the original runs.
 // Retain its compact title/back stack; never mutate the shared navigation bar.
+static NSHashTable *INLiveRoots;
+static void INRefreshLiveRoots(void) {
+    for (UIViewController *root in INLiveRoots.allObjects) {
+        if (!root.isViewLoaded || !root.view.window) continue;
+        SEL refresh=NSSelectorFromString(@"refreshCards");
+        if ([root respondsToSelector:refresh]) ((void(*)(id,SEL))objc_msgSend)(root,refresh);
+    }
+}
 static void (*INOriginalRootViewDidLoad)(id, SEL);
 static void INRootViewDidLoad(id self, SEL selector) {
     INOriginalRootViewDidLoad(self, selector);
+    [INLiveRoots addObject:self];
     ((UIViewController *)self).navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 }
 // Vendor home cards and shared navigation bar are intentionally untouched.
@@ -848,6 +857,12 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
         INOriginalTileTapped = (void *)method_getImplementation(tileTap);
         class_replaceMethod(card, NSSelectorFromString(@"tileTapped:"), (IMP)INTileTapped, method_getTypeEncoding(tileTap));
     }
+    INLiveRoots=[NSHashTable weakObjectsHashTable];
+    int token;
+    // ARC posts this only AFTER its native plist commit. Never refresh on the
+    // early manual-intent notification (it precedes that commit).
+    notify_register_dispatch("com.doimty.insulation.runtimeState",&token,dispatch_get_main_queue(),^(__unused int t){INRefreshLiveRoots();});
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INRefreshLiveRoots();}];
     installed = YES; return YES;
 }
 // dyld invokes callbacks for every already-loaded image during registration.

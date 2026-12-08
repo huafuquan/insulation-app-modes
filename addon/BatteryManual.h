@@ -32,13 +32,16 @@ static void INBatteryUpdate(NSDictionary *prefs, float level) {
  NSDictionary *intent=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
  NSString *revision=INBatteryRevision(intent);
  BOOL manual=revision && ![revision isEqual:inBatteryRevision];
+ // A notification can arrive before UIDevice has a usable sample. Do not
+ // acknowledge this durable event until its battery interval can be classified.
+ BOOL known=isfinite(level) && level>=0 && level<=1;
  NSString *lowMode=INCustomCPUValidMode(prefs[INLowBatteryModeKey]) ? prefs[INLowBatteryModeKey] : @"";
  NSString *highMode=INCustomCPUValidMode(prefs[INBatteryModeKey]) ? prefs[INBatteryModeKey] : @"";
  INBatteryCycle next=inBatteryCycle;
  if (![lowMode isEqual:inBatteryLowMode])next.low=false;
  if (![highMode isEqual:inBatteryHighMode])next.high=false;
  INBatteryCycleStep(&next,[prefs[INCustomCPUEnabledKey] boolValue],lowMode.length>0,(int)INRuleThreshold(prefs,INLowBatteryThresholdKey),highMode.length>0,(int)INBatteryThreshold(prefs),level,manual);
- NSString *seen=revision ?: inBatteryRevision;
+ NSString *seen=(manual && !known) ? inBatteryRevision : (revision ?: inBatteryRevision);
  BOOL changed=next.low!=inBatteryCycle.low || next.high!=inBatteryCycle.high || next.lowThreshold!=inBatteryCycle.lowThreshold || next.highThreshold!=inBatteryCycle.highThreshold || ![seen isEqual:inBatteryRevision] || ![lowMode isEqual:inBatteryLowMode] || ![highMode isEqual:inBatteryHighMode];
  // Failed persistence never consumes the revision: next evaluation retries it.
  // Still honor suppression in memory rather than bouncing the manual selection.

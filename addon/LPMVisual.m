@@ -32,9 +32,8 @@ static void battery(id self,SEL cmd,BOOL input) {
 }
 static void idle(id self,SEL cmd,BOOL input) {
  [idleFactories addObject:self];[idleInputs setObject:@(input) forKey:self];
- // Unlike the broad reference's nil restrictions, only the saver argument to
- // this idle timer factory is neutralized. Other restrictions still run in orig.
- idleOrig(self,cmd,autoLock?NO:input);
+ // Reference is a no-op, NOT orig(NO): preserve the existing descriptor.
+ if(!autoLock)idleOrig(self,cmd,input);
 }
 static void settings(id self,SEL cmd) {
  settingsOrig(self,cmd); if(!autoLock)return;
@@ -64,7 +63,7 @@ static void reload(void) {
  replaying=YES;
  for(id v in batteryInputs.keyEnumerator.allObjects)battery(v,sel_registerName("setSaverModeActive:"),[[batteryInputs objectForKey:v] boolValue]);
  replaying=NO;
- if(old!=autoLock)for(id v in idleFactories.allObjects)idleOrig(v,sel_registerName("updateIdleTimerSettingsForBatterySaverMode:"),autoLock?NO:[[idleInputs objectForKey:v] boolValue]);
+ if(old && !autoLock)for(id v in idleFactories.allObjects)idleOrig(v,sel_registerName("updateIdleTimerSettingsForBatterySaverMode:"),[[idleInputs objectForKey:v] boolValue]);
 }
 static void install(void) {
  BOOL sb=[NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"];

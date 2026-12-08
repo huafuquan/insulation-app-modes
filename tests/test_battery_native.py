@@ -24,7 +24,7 @@ int main(){@autoreleasepool{
  NSString *seen=inBatteryRevision;
  inBatteryCycle=(INBatteryCycle){0};inBatteryRevision=nil;INBatteryStart();
  assert([seen isEqual:inBatteryRevision]);INBatteryUpdate(p,.9f);assert(inBatteryCycle.high); // restart retains interval
- INBatteryUpdate(p,.8f);assert(!inBatteryCycle.high);INBatteryUpdate(p,.9f);assert(!inBatteryCycle.high);
+ INBatteryUpdate(p,.8f);assert(!inBatteryCycle.high);INBatteryUpdate(p,.79f);assert(!inBatteryCycle.high);INBatteryUpdate(p,.9f);assert(!inBatteryCycle.high);
  // Write while observer is down is not swallowed by restored baseline.
  assert(INManualWrite(dir,@"off",@"original-cc"));INBatteryStart();INBatteryUpdate(p,.9f);assert(inBatteryCycle.high);
  p[@"batteryMode"]=@"off";INBatteryUpdate(p,.9f);assert(!inBatteryCycle.high);
@@ -35,7 +35,7 @@ int main(){@autoreleasepool{
  [[NSFileManager defaultManager] removeItemAtPath:INBatteryStatePath() error:nil];
  inBatteryCycle=(INBatteryCycle){0};INBatteryStart();assert(INManualWrite(dir,@"lowPower",@"arc"));INBatteryUpdate(p,.9f);assert(inBatteryCycle.high);
  // No new revision means automatic decisions cannot start suppression.
- INBatteryUpdate(p,.8f);INBatteryUpdate(p,.9f);assert(!inBatteryCycle.high);
+ INBatteryUpdate(p,.79f);INBatteryUpdate(p,.9f);assert(!inBatteryCycle.high);
  [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
  puts("PASS production BatteryManual + ManualIntent: historical baseline, new startup event, ARC/home/CC revision, restart, offline event, mode edit/disable, automatic no-event");
 }}

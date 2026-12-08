@@ -30,7 +30,32 @@ static NSArray *INTitles(void) { return @[@"原生温控", @"低电频率", @"�
 static NSArray *INGlyphs(void) { return @[@"applelogo", @"leaf.fill", @"bolt.fill"]; }
 static UIFont *INRuleTitleFont(void) { return [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; }
 static UIColor *INRuleTitleColor(void) { return UIColor.labelColor; }
-static UIColor *INPink(void) { return [UIColor colorWithRed:0.68 green:0.42 blue:0.56 alpha:1.0]; }
+static UIColor *INOrange(void) { return UIColor.systemOrangeColor; }
+static UIColor *INEntryBackground(void);
+// One click-only strategy. Native CPU has a separate sibling selection surface;
+// apply the SAME pulse/clock to it and the clickable tile, not the whole card.
+// Model transforms remain identity: layout/rotation/reuse cannot leave a scale.
+static void INSelectionFeedbackSurfaces(UIView *view, UIView *surface) {
+    if (!view.window || !NSThread.isMainThread) return;
+    UISelectionFeedbackGenerator *feedback = [UISelectionFeedbackGenerator new];
+    [feedback selectionChanged];
+    NSArray<UIView *> *targets = surface && surface != view ? @[view, surface] : @[view];
+    BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
+    CFTimeInterval now = CACurrentMediaTime();
+    for (UIView *target in targets) {
+        CALayer *layer = target.layer;
+        NSNumber *current = [layer.presentationLayer valueForKeyPath:@"transform.scale.x"];
+        [layer removeAnimationForKey:@"INSelectionFeedback"];
+        if (reduced) continue;
+        CAKeyframeAnimation *pulse = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+        pulse.values = @[current ?: @1.0, @0.90, @1.025, @1.0];
+        pulse.keyTimes = @[@0.0, @(0.10 / 0.35), @(0.25 / 0.35), @1.0];
+        pulse.timingFunctions = @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut], [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut], [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]];
+        pulse.duration = 0.35; pulse.beginTime = [layer convertTime:now fromLayer:nil];
+        [layer addAnimation:pulse forKey:@"INSelectionFeedback"];
+    }
+}
+static void INSelectionFeedback(UIView *view) { INSelectionFeedbackSurfaces(view, nil); }
 // Only the four application bulk controls use this layout. Preserve an actual
 // 8pt image/title gap even when the equal-width column requires text fitting.
 @interface INBulkButton : UIButton
@@ -54,7 +79,7 @@ static UIColor *INPink(void) { return [UIColor colorWithRed:0.68 green:0.42 blue
 @end
 static UIButton *INButton(NSInteger index, BOOL text) {
     UIButton *b = [(text ? INBulkButton.class : UIButton.class) buttonWithType:UIButtonTypeSystem];
-    b.tag = index; b.tintColor = INPink(); b.layer.cornerRadius = 12;
+    b.tag = index; b.tintColor = INOrange(); b.layer.cornerRadius = 12;
     [b setImage:[UIImage systemImageNamed:INGlyphs()[index]] forState:UIControlStateNormal];
     if (text) { [b setTitle:INTitles()[index] forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; }
     b.accessibilityLabel = INTitles()[index];
@@ -120,6 +145,7 @@ static BOOL INDesktopApplication(id proxy) {
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
     if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
+        self.backgroundColor = INEntryBackground();
         _appIcon = [UIImageView new]; _appIcon.contentMode = UIViewContentModeScaleAspectFit; _appIcon.layer.cornerRadius = 10; _appIcon.clipsToBounds = YES;
         [_appIcon.widthAnchor constraintEqualToConstant:40].active = YES;
         [_appIcon.heightAnchor constraintEqualToConstant:40].active = YES;
@@ -142,12 +168,24 @@ static BOOL INDesktopApplication(id proxy) {
         [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.leadingAnchor], [stack.trailingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.trailingAnchor], [stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12], [stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12]]];
     } return self;
 }
-- (void)tapped:(UIButton *)sender { NSString *bid = self.representedID; if (bid.length && self.onMode) self.onMode(bid, sender.tag); }
+- (void)tapped:(UIButton *)sender { NSString *bid = self.representedID; if (bid.length && self.onMode) { INSelectionFeedback(sender); self.onMode(bid, sender.tag); } }
 - (void)showMode:(NSString *)mode {
-    for (UIButton *b in self.buttons) { BOOL selected = [mode isEqual:INModes()[b.tag]]; b.backgroundColor = selected ? [INPink() colorWithAlphaComponent:0.20] : UIColor.tertiarySystemFillColor; b.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0); b.accessibilityHint = selected ? @"再次点击取消，跟随全局模式" : @"设置此应用的温控模式"; }
+    for (UIButton *b in self.buttons) { BOOL selected = [mode isEqual:INModes()[b.tag]]; b.backgroundColor = selected ? [INOrange() colorWithAlphaComponent:0.20] : UIColor.tertiarySystemFillColor; b.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0); b.accessibilityHint = selected ? @"再次点击取消，跟随全局模式" : @"设置此应用的温控模式"; }
 }
-- (void)prepareForReuse { [super prepareForReuse]; self.representedID = nil; self.onMode = nil; self.appIcon.image = nil; self.nameLabel.text = nil; self.idLabel.text = nil; [self showMode:nil]; }
+- (void)prepareForReuse { [super prepareForReuse]; for (UIButton *b in self.buttons) [b.layer removeAnimationForKey:@"INSelectionFeedback"]; self.representedID = nil; self.onMode = nil; self.appIcon.image = nil; self.nameLabel.text = nil; self.idLabel.text = nil; [self showMode:nil]; }
 @end
+
+// RootListController installBackdrop (vendor 0x4170..0x41f8) installs
+// a fresh InsulationBackdropView into table.backgroundView. Reuse the class,
+// not the primary page's instance; its native trait/layout methods own gradients.
+static void INInstallNativeBackdrop(UITableView *table) {
+    Class backdrop = NSClassFromString(@"InsulationBackdropView");
+    if (!backdrop || ![backdrop isSubclassOfClass:UIView.class]) return;
+    if ([table.backgroundView isKindOfClass:backdrop]) return;
+    UIView *view = [[backdrop alloc] initWithFrame:table.bounds];
+    view.userInteractionEnabled = NO;
+    table.backgroundView = view;
+}
 
 @interface INCPUAppsController : UITableViewController <UISearchResultsUpdating>
 @property(strong) NSArray<INCPUApp *> *apps;
@@ -160,19 +198,19 @@ static BOOL INDesktopApplication(id proxy) {
 @implementation INCPUAppsController
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
-    [super viewDidLoad]; self.title = @"按应用温控"; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever; self.view.tintColor = INPink(); self.apps = @[]; self.filtered = @[];
+    [super viewDidLoad]; INInstallNativeBackdrop(self.tableView); self.title = @"按应用温控"; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever; self.view.tintColor = INOrange(); self.apps = @[]; self.filtered = @[];
     self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 68;
     [self.tableView registerClass:INCPUAppCell.class forCellReuseIdentifier:@"INCPUApp"];
     self.search = [[UISearchController alloc] initWithSearchResultsController:nil]; self.search.searchResultsUpdater = self; self.search.obscuresBackgroundDuringPresentation = NO; self.search.searchBar.placeholder = @"搜索应用名称或 Bundle ID";
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
     NSMutableArray *buttons = [NSMutableArray array];
-    for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
-    UIButton *clear = [INBulkButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INPink(); clear.layer.cornerRadius = 12;
+    for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INOrange() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
+    UIButton *clear = [INBulkButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INOrange(); clear.layer.cornerRadius = 12;
     [clear setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
     clear.accessibilityLabel = @"全不选";
     [clear.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [clear setTitle:@"全不选" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    clear.backgroundColor = [INPink() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @"清空所有应用模式，不受搜索影响；保留电量和锁屏规则";
+    clear.backgroundColor = [INOrange() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @"清空所有应用模式，不受搜索影响；保留电量和锁屏规则";
     [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [clear addTarget:self action:@selector(clearAllApps:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:clear];
     for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }
@@ -236,7 +274,8 @@ static BOOL INDesktopApplication(id proxy) {
     if (!query.length) self.filtered = self.apps;
     else self.filtered = [self.apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(INCPUApp *app, __unused NSDictionary *bindings) { return [app.name rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch].location != NSNotFound || [app.bundleID rangeOfString:query options:NSCaseInsensitiveSearch].location != NSNotFound; }]];
     [self.tableView reloadData];
-    if (!self.loading && !self.filtered.count) { UILabel *empty = [UILabel new]; empty.text = self.apps.count ? @"没有匹配的应用" : @"未读取到应用，请刷新重试"; empty.textAlignment = NSTextAlignmentCenter; empty.textColor = UIColor.secondaryLabelColor; self.tableView.backgroundView = empty; } else self.tableView.backgroundView = nil;
+    [[self.tableView.backgroundView viewWithTag:0x494e454d] removeFromSuperview];
+    if (!self.loading && !self.filtered.count) { UILabel *empty = [UILabel new]; empty.text = self.apps.count ? @"没有匹配的应用" : @"未读取到应用，请刷新重试"; empty.textAlignment = NSTextAlignmentCenter; empty.textColor = UIColor.secondaryLabelColor; empty.userInteractionEnabled = NO; empty.frame = self.tableView.backgroundView.bounds; empty.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; empty.tag = 0x494e454d; [self.tableView.backgroundView addSubview:empty]; }
 }
 - (BOOL)saveModes:(void (^)(NSMutableDictionary *))change {
     __block NSDictionary *saved = nil;
@@ -255,12 +294,13 @@ static BOOL INDesktopApplication(id proxy) {
     for (INCPUAppCell *cell in self.tableView.visibleCells) if ([cell isKindOfClass:INCPUAppCell.class]) [cell showMode:self.modes[cell.representedID]];
 }
 - (void)clearAllApps:(UIButton *)sender {
-    (void)sender;
+    INSelectionFeedback(sender);
     [self saveModes:^(NSMutableDictionary *modes) { [modes removeAllObjects]; }];
     [self.tableView reloadData];
 }
 - (void)bulkTapped:(UIButton *)sender {
     if (self.loading || !self.apps.count || sender.tag < 0 || sender.tag >= 3) return;
+    INSelectionFeedback(sender);
     NSArray *all = self.apps; NSString *mode = INModes()[sender.tag];
     [self saveModes:^(NSMutableDictionary *modes) { for (INCPUApp *app in all) modes[app.bundleID] = mode; }];
     [self.tableView reloadData];
@@ -278,28 +318,147 @@ static BOOL INDesktopApplication(id proxy) {
 }
 @end
 
-// Reuse the original mode tile's semantic surface where it is available.
-// Search only the loaded Settings view hierarchy; do not instantiate private tiles.
-static UIView *INFindModeTile(UIView *root) {
-    Class tile = NSClassFromString(@"InsModeTile");
-    if (tile && [root isKindOfClass:tile]) return root;
-    for (UIView *child in root.subviews) { UIView *found = INFindModeTile(child); if (found) return found; }
-    return nil;
+// Match InsModeTile's 26pt SLOT, 6pt gap and centered natural-size glyph.
+// Own the surface: a selected native tile is transparent over a sibling thumb.
+// Vendor InsulationCPUCardCell applyIndex: (arm64 0x94a4..0x94f8 and
+// 0x9594..0x95e4) uses secondaryLabelColor for BOTH unselected glyph/title.
+static UIColor *INEntryColor(void) { return UIColor.secondaryLabelColor; }
+// Vendor applyIndex: 0x9438 passes 20pt to factory 0x6740;
+// 0x6770 selects weight 6 (Semibold). InsModeTile 0x8b68 uses
+// contentMode 4 (Center), not ScaleAspectFit: a 26pt slot is NOT glyph size.
+// Vendor unselected surface: applyIndex 0x966c -> 0x9764;
+// colorWithWhite:alpha: (1,.5) light, (1,.08) dark via 0xc960.
+static UIColor *INEntryBackground(void) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return [UIColor colorWithWhite:1 alpha:traits.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.08 : 0.5];
+    }];
+}
+// Crop transparent padding once. Application retains a20 CPU-height matching;
+// battery uses its own fixed maximum edge and never matches CPU mean height.
+static UIImage *INEntryVisibleGlyph(UIImage *image) {
+    if (!image || image.size.width <= 0 || image.size.height <= 0) return image;
+    UIGraphicsImageRenderer *rasterizer = [[UIGraphicsImageRenderer alloc] initWithSize:image.size];
+    UIImage *raster = [rasterizer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+        [[image imageWithTintColor:UIColor.blackColor renderingMode:UIImageRenderingModeAlwaysOriginal] drawAtPoint:CGPointZero];
+    }];
+    CGImageRef cg = raster.CGImage;
+    if (!cg) return image;
+    size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+    if (!w || !h || w > 1024 || h > 1024) return image;
+    NSMutableData *pixels = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, w, h, 8, w * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!context) return image;
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), cg);
+    const unsigned char *bytes = pixels.bytes;
+    size_t left = w, top = h, right = 0, bottom = 0;
+    for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
+        if (bytes[(y * w + x) * 4 + 3] < 16) continue;
+        left = MIN(left, x); right = MAX(right, x);
+        top = MIN(top, y); bottom = MAX(bottom, y);
+    }
+    CGContextRelease(context);
+    if (left == w) return image;
+    // CGContext memory rows are bottom-up relative to UIImage crop coordinates.
+    CGImageRef crop = CGImageCreateWithImageInRect(cg, CGRectMake(left, h - 1 - bottom, right - left + 1, bottom - top + 1));
+    if (!crop) return image;
+    UIImage *result = [[UIImage imageWithCGImage:crop scale:image.scale orientation:UIImageOrientationUp] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    CGImageRelease(crop);
+    return result;
+}
+static UIImage *INEntryCalibratedGlyph(UIImage *image) {
+    UIImage *visible = INEntryVisibleGlyph(image);
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
+    CGFloat height = 0;
+    for (NSString *name in INGlyphs()) {
+        UIImage *reference = INEntryVisibleGlyph([UIImage systemImageNamed:name withConfiguration:config]);
+        height += reference.size.height;
+    }
+    height /= INGlyphs().count;
+    if (visible.size.height <= 0 || height <= 0) return image;
+    CGSize size = CGSizeMake(visible.size.width * height / visible.size.height, height);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    return [[renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+        [visible drawInRect:(CGRect){CGPointZero, size}];
+    }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+static UIImage *INBatteryEntryImage(void) {
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
+    // battery.100.fill is present in SF Symbols 2 / iOS 14, including 16.2.
+    UIImage *image = [UIImage systemImageNamed:@"battery.100.fill" withConfiguration:config];
+    if (!image) image = [UIImage systemImageNamed:@"battery.100" withConfiguration:config];
+    if (image) {
+        UIImage *visible = INEntryVisibleGlyph(image);
+        CGFloat edge = MAX(visible.size.width, visible.size.height);
+        if (edge <= 0) return image;
+        CGSize size = CGSizeMake(24 * visible.size.width / edge, 24 * visible.size.height / edge);
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+        return [[renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+            [visible drawInRect:(CGRect){CGPointZero, size}];
+        }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
+    // Final non-symbol fallback uses the same 24pt maximum edge.
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(24, 16)];
+    return [[renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGContextScaleCTM(context.CGContext, 0.8, 0.8);
+        [UIColor.blackColor setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(1, 3, 25, 14) cornerRadius:3] fill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(27, 7, 3, 6) cornerRadius:1] fill];
+    }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 @interface INEntryButton : UIButton
+@property(strong) UIView *entrySurface;
+@property(strong) UIImageView *entryGlyph;
+@property(strong) UILabel *entryTitle;
 @end
 @implementation INEntryButton
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        // Exactly one visible surface owns fill, border, icon and title. The
+        // control/hit region stays fixed; no UIButton internal highlight pulse.
+        self.backgroundColor = UIColor.clearColor;
+        self.adjustsImageWhenHighlighted = NO;
+        _entrySurface = [UIView new]; _entrySurface.userInteractionEnabled = NO;
+        _entrySurface.backgroundColor = INEntryBackground();
+        _entrySurface.layer.cornerRadius = 12;
+        _entrySurface.layer.cornerCurve = kCACornerCurveContinuous;
+        _entrySurface.layer.borderWidth = 0.5;
+        _entrySurface.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.25].CGColor;
+        _entryGlyph = [UIImageView new]; _entryGlyph.contentMode = UIViewContentModeCenter;
+        _entryTitle = [UILabel new]; _entryTitle.textAlignment = NSTextAlignmentCenter;
+        [_entrySurface addSubview:_entryGlyph]; [_entrySurface addSubview:_entryTitle];
+        [self addSubview:_entrySurface];
+    }
+    return self;
+}
+- (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
+    if (!self.window || !self.enabled) return;
+    UISelectionFeedbackGenerator *feedback = [UISelectionFeedbackGenerator new];
+    [feedback selectionChanged];
+    [super sendAction:action to:target forEvent:event];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
-    UIView *root = self;
-    while (root.superview && ![root isKindOfClass:UITableView.class]) root = root.superview;
-    UIView *tile = INFindModeTile(root);
-    self.backgroundColor = tile.backgroundColor ?: UIColor.secondarySystemGroupedBackgroundColor;
-    self.layer.cornerRadius = tile.layer.cornerRadius > 0 ? tile.layer.cornerRadius : 12;
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-}
-- (void)traitCollectionDidChange:(UITraitCollection *)previous {
-    [super traitCollectionDidChange:previous]; [self setNeedsLayout];
+    CGFloat width = CGRectGetWidth(self.bounds), height = CGRectGetHeight(self.bounds);
+    CGFloat line = ceil(self.titleLabel.font.lineHeight);
+    CGFloat top = floor((height - 26 - 6 - line) / 2);
+    self.entrySurface.frame = self.bounds;
+    self.entryGlyph.image = [self imageForState:UIControlStateNormal];
+    self.entryGlyph.tintColor = INEntryColor();
+    self.entryTitle.text = [self titleForState:UIControlStateNormal];
+    self.entryTitle.font = self.titleLabel.font; self.entryTitle.textColor = INEntryColor();
+    self.entryTitle.adjustsFontSizeToFitWidth = YES; self.entryTitle.minimumScaleFactor = 0.8;
+    CGSize natural = self.entryGlyph.image.size;
+    CGFloat scale = 1;
+    if (natural.width > 0) scale = MIN(scale, width / natural.width);
+    if (natural.height > 0) scale = MIN(scale, 26 / natural.height);
+    CGFloat glyphWidth = natural.width * scale, glyphHeight = natural.height * scale;
+    self.entryGlyph.contentMode = UIViewContentModeScaleAspectFit;
+    self.entryGlyph.frame = CGRectMake((width - glyphWidth) / 2, top + (26 - glyphHeight) / 2, glyphWidth, glyphHeight);
+    self.entryTitle.frame = CGRectMake(4, top + 32, MAX(0, width - 8), line);
+    self.imageView.hidden = YES; self.titleLabel.hidden = YES;
+    self.entrySurface.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.25].CGColor;
 }
 @end
 
@@ -325,6 +484,7 @@ static char INEntryToggleKey;
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
     if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
+        self.backgroundColor = INEntryBackground();
         _ruleTitle = [UIButton buttonWithType:UIButtonTypeSystem];
         _ruleTitle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         _ruleTitle.titleLabel.font = INRuleTitleFont();
@@ -352,12 +512,13 @@ static char INEntryToggleKey;
         [NSLayoutConstraint activateConstraints:@[[row.leadingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.leadingAnchor], [row.trailingAnchor constraintEqualToAnchor:self.contentView.layoutMarginsGuide.trailingAnchor], [row.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12], [row.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12]]];
     } return self;
 }
-- (void)tapped:(UIButton *)sender { if (self.onMode) self.onMode(sender.tag); }
+- (void)tapped:(UIButton *)sender { if (self.onMode) { INSelectionFeedback(sender); self.onMode(sender.tag); } }
+- (void)prepareForReuse { [super prepareForReuse]; for (UIButton *b in self.buttons) [b.layer removeAnimationForKey:@"INSelectionFeedback"]; self.onMode = nil; self.onThreshold = nil; }
 - (void)editThreshold { if (self.onThreshold) self.onThreshold(); }
 - (void)showMode:(NSString *)mode {
     for (UIButton *b in self.buttons) {
         BOOL selected = [mode isEqual:INModes()[b.tag]];
-        b.backgroundColor = selected ? [INPink() colorWithAlphaComponent:0.20] : UIColor.tertiarySystemFillColor;
+        b.backgroundColor = selected ? [INOrange() colorWithAlphaComponent:0.20] : UIColor.tertiarySystemFillColor;
         b.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
         b.accessibilityHint = selected ? @"再次点击取消此规则" : @"设置此规则的温控模式";
     }
@@ -368,7 +529,7 @@ static char INEntryToggleKey;
 @implementation INCPUBatteryController
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
-    [super viewDidLoad]; self.title = @"按电量设置"; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever; self.view.tintColor = INPink();
+    [super viewDidLoad]; INInstallNativeBackdrop(self.tableView); self.title = @"按电量设置"; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever; self.view.tintColor = INOrange();
     self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 68;
     [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
 }
@@ -401,9 +562,10 @@ static char INEntryToggleKey;
     if (path.section == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = INEntryBackground();
         cell.textLabel.text = @"充电解除限制"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
         cell.textLabel.adjustsFontSizeToFitWidth = YES; cell.textLabel.minimumScaleFactor = 0.65; cell.textLabel.numberOfLines = 1;
-        UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INPink();
+        UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INOrange();
         id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
         toggle.accessibilityLabel = @"充电解除限制"; toggle.accessibilityHint = @"接电时恢复主页 CPU 默认，而非无限性能；受温控自定义总开关控制";
         [toggle addTarget:self action:@selector(chargingChanged:) forControlEvents:UIControlEventValueChanged];
@@ -415,7 +577,7 @@ static char INEntryToggleKey;
     NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INCallModeKey : ruleRow == 2 ? INBatteryModeKey : INLowBatteryModeKey;
     NSString *thresholdKey = ruleRow == 3 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于/等于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
+    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
     cell.ruleTitle.accessibilityHint = ruleRow < 2 ? @"未选模式时禁用" : @"点击编辑电量阈值";
@@ -423,12 +585,15 @@ static char INEntryToggleKey;
     [cell showMode:prefs[key]];
     __weak typeof(self) weakSelf = self;
     cell.onThreshold = ruleRow < 2 ? nil : ^{ [weakSelf editThresholdForKey:thresholdKey]; };
+    __weak INCPURuleCell *weakCell = cell;
     cell.onMode = ^(NSInteger index){
         NSString *mode = INModes()[index];
         if (!INCustomCPUUpdate(^(NSMutableDictionary *p){
             if ([p[key] isEqual:mode]) [p removeObjectForKey:key]; else p[key] = mode;
         })) INError(weakSelf);
-        [weakSelf.tableView reloadData];
+        // Recolor the existing buttons; reloadData reuses the clicked cell and
+        // prepareForReuse legitimately cancels its feedback before first frame.
+        [weakCell showMode:INCustomCPURead()[key]];
     };
     return cell;
 }
@@ -441,15 +606,15 @@ static char INEntryToggleKey;
     UIView *card = [self valueForKey:@"card"];
     UILabel *title = [UILabel new]; title.text = @"温控自定义"; title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    self.toggle = [UISwitch new]; self.toggle.onTintColor = INPink(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
+    self.toggle = [UISwitch new]; self.toggle.onTintColor = INOrange(); [self.toggle addTarget:self action:@selector(enabledChanged:) forControlEvents:UIControlEventValueChanged];
     UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.toggle]]; top.alignment = UIStackViewAlignmentCenter; top.spacing = 12;
-    UIButton *openButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INPink(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter; openButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    [openButton setTitle:@"按应用设置" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
-    [openButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    UIButton *batteryButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; batteryButton.tintColor = INPink(); batteryButton.titleLabel.font = openButton.titleLabel.font;
-    [batteryButton setTitle:@"按电量设置" forState:UIControlStateNormal];
+    UIButton *openButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; openButton.tintColor = INEntryColor(); openButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter; openButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [openButton setTitle:@"按应用" forState:UIControlStateNormal]; [openButton addTarget:self action:@selector(openApps) forControlEvents:UIControlEventTouchUpInside];
+    [openButton.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+    UIButton *batteryButton = [INEntryButton buttonWithType:UIButtonTypeSystem]; batteryButton.tintColor = INEntryColor(); batteryButton.titleLabel.font = openButton.titleLabel.font;
+    [batteryButton setTitle:@"按电量" forState:UIControlStateNormal];
     [batteryButton addTarget:self action:@selector(openBattery) forControlEvents:UIControlEventTouchUpInside];
-    [batteryButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [batteryButton.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
     for (UIButton *entry in @[openButton, batteryButton]) {
         entry.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
         entry.contentEdgeInsets = UIEdgeInsetsZero;
@@ -457,7 +622,10 @@ static char INEntryToggleKey;
         entry.imageEdgeInsets = UIEdgeInsetsZero;
         entry.titleLabel.textAlignment = NSTextAlignmentCenter;
         entry.titleLabel.numberOfLines = 1;
-        [entry setImage:nil forState:UIControlStateNormal];
+        [entry setTitleColor:INEntryColor() forState:UIControlStateNormal];
+        UIImage *image = entry == openButton ? [UIImage systemImageNamed:@"square.stack.3d.up.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold]] : INBatteryEntryImage();
+        // Application glyph stays on its a20 path; battery never uses height matching.
+        [entry setImage:entry == openButton ? INEntryCalibratedGlyph(image) : image forState:UIControlStateNormal];
     }
     openButton.titleLabel.adjustsFontSizeToFitWidth = YES; batteryButton.titleLabel.adjustsFontSizeToFitWidth = YES;
     openButton.titleLabel.minimumScaleFactor = 0.8; batteryButton.titleLabel.minimumScaleFactor = 0.8;
@@ -509,6 +677,31 @@ static BOOL INRegisterEntryCard(void) {
     return YES;
 }
 
+// Vendor arm64: tileTapped 0x9990 -> applyIndex + layout + insSelectMode.
+// Selected tile is transparent/borderless (0x9614); thumb is a sibling behind it
+// (0x9144). Scale BOTH after original mode/layout, preserving thumb translation.
+// InsPressable 0x5a50 animates transform/alpha and 0x5a18 vibrates separately.
+// Override only InsModeTile's inherited feedback, never unrelated pressables.
+static void INModeTileHighlighted(id self, SEL selector, BOOL highlighted) {
+    Class base = class_getSuperclass(NSClassFromString(@"InsPressable"));
+    IMP implementation = class_getMethodImplementation(base, selector);
+    ((void (*)(id, SEL, BOOL))implementation)(self, selector, highlighted);
+}
+static void INModeTileTapFeedback(__unused id self, __unused SEL selector) {}
+static void (*INOriginalTileTapped)(id, SEL, id);
+static void INTileTapped(id self, SEL selector, id sender) {
+    INOriginalTileTapped(self, selector, sender);
+    if (![sender isKindOfClass:UIControl.class]) return;
+    SEL tilesSelector = NSSelectorFromString(@"tiles"), thumbSelector = NSSelectorFromString(@"thumb");
+    if (![self respondsToSelector:tilesSelector] || ![self respondsToSelector:thumbSelector]) return;
+    id tiles = ((id (*)(id, SEL))objc_msgSend)(self, tilesSelector);
+    if (![tiles isKindOfClass:NSArray.class] || ![tiles containsObject:sender]) return;
+    UIView *thumb = ((id (*)(id, SEL))objc_msgSend)(self, thumbSelector);
+    if (![thumb isKindOfClass:UIView.class] || thumb.superview != [sender superview]) thumb = nil;
+    // Remove a previous tile's pulse on quick cross-mode taps, not thumb position.
+    for (UIView *tile in tiles) if (tile != sender) [tile.layer removeAnimationForKey:@"INSelectionFeedback"];
+    INSelectionFeedbackSurfaces(sender, thumb);
+}
 static void (*INOriginalSelectMode)(id, SEL, NSString *);
 static NSString *(*INOriginalCurrentMode)(id, SEL);
 static NSString *INUIStoredDefault(void) {
@@ -573,10 +766,22 @@ static NSArray *INSpecifiers(id self, SEL selector) {
 static CGFloat INHeight(id self, SEL selector, UITableView *table, NSIndexPath *path) {
     if ([self respondsToSelector:@selector(specifierAtIndexPath:)]) {
         id s = [self specifierAtIndexPath:path];
-        if ([INProperty(s,@"id") isEqual:INEntryID]) return 132.0;
+        if ([INProperty(s,@"id") isEqual:INEntryID]) return 152.0;
     }
     return INOriginalHeight(self,selector,table,path);
 }
+// Vendor viewDidLoad (0x4080) sets title then largeTitleDisplayMode=Always
+// at 0x40d8. Override only this verified root's item after the original runs.
+// Retain its compact title/back stack; never mutate the shared navigation bar.
+static void (*INOriginalRootViewDidLoad)(id, SEL);
+static void INRootViewDidLoad(id self, SEL selector) {
+    INOriginalRootViewDidLoad(self, selector);
+    ((UIViewController *)self).navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+}
+// Vendor home cards and shared navigation bar are intentionally untouched.
+// Orange is assigned only while constructing our custom controls/controllers;
+// never recurse across InsulationCardCell or recolor native applyIndex: output.
+
 // Call on main thread once the original preference bundle is loaded. Exported for loader.
 __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ InsulationInstallCustomCPUUI(); }); return NO; }
@@ -591,7 +796,10 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     Method height = class_getInstanceMethod(root,heightSEL);
     Method select = class_getInstanceMethod(root,NSSelectorFromString(@"insSelectMode:"));
     Method current = class_getInstanceMethod(root,NSSelectorFromString(@"insCurrentMode"));
-    if (!specs || !height || !select || !current || !INRegisterEntryCard()) return NO;
+    Method rootLoad = class_getInstanceMethod(root, @selector(viewDidLoad));
+    if (!specs || !height || !select || !current || !rootLoad || !INRegisterEntryCard()) return NO;
+    INOriginalRootViewDidLoad = (void *)method_getImplementation(rootLoad);
+    class_replaceMethod(root, @selector(viewDidLoad), (IMP)INRootViewDidLoad, method_getTypeEncoding(rootLoad));
     INOriginalSelectMode=(void *)method_getImplementation(select);
     INOriginalCurrentMode=(void *)method_getImplementation(current);
     class_replaceMethod(root,NSSelectorFromString(@"insSelectMode:"),(IMP)INSelectMode,method_getTypeEncoding(select));
@@ -601,6 +809,18 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     // class_replaceMethod avoids modifying a superclass if an implementation is inherited.
     class_replaceMethod(root,@selector(specifiers),(IMP)INSpecifiers,method_getTypeEncoding(specs));
     class_replaceMethod(root,heightSEL,(IMP)INHeight,method_getTypeEncoding(height));
+    Method tileTap = class_getInstanceMethod(card, NSSelectorFromString(@"tileTapped:"));
+    Class tileClass = NSClassFromString(@"InsModeTile");
+    Class pressable = NSClassFromString(@"InsPressable");
+    Method highlighted = class_getInstanceMethod(tileClass, @selector(setHighlighted:));
+    Method tapFeedback = class_getInstanceMethod(tileClass, NSSelectorFromString(@"insTapFeedback"));
+    if (tileTap && method_getNumberOfArguments(tileTap) == 3 &&
+        class_getSuperclass(tileClass) == pressable && pressable && highlighted && tapFeedback) {
+        class_replaceMethod(tileClass, @selector(setHighlighted:), (IMP)INModeTileHighlighted, method_getTypeEncoding(highlighted));
+        class_replaceMethod(tileClass, NSSelectorFromString(@"insTapFeedback"), (IMP)INModeTileTapFeedback, method_getTypeEncoding(tapFeedback));
+        INOriginalTileTapped = (void *)method_getImplementation(tileTap);
+        class_replaceMethod(card, NSSelectorFromString(@"tileTapped:"), (IMP)INTileTapped, method_getTypeEncoding(tileTap));
+    }
     installed = YES; return YES;
 }
 // dyld invokes callbacks for every already-loaded image during registration.

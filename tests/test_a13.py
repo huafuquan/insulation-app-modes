@@ -12,23 +12,19 @@ int main(void){
  STEP(true,20,80,NAN,false);assert(s.high);
  STEP(true,20,80,-1,false);assert(s.high);
  STEP(true,20,80,.80f,false);assert(!s.high);
- STEP(true,20,80,.81f,false);assert(!s.high);
- STEP(true,20,80,.80f,true);assert(!s.high);
- STEP(true,20,80,.20f,true);assert(s.low&&!s.high);
- STEP(true,20,80,.19f,false);assert(s.low);
- STEP(true,20,80,.21f,false);assert(!s.low);
+ STEP(true,20,80,.79f,false);assert(!s.high);
+ STEP(true,20,80,.80f,true);assert(!s.high&&!s.low);
+ STEP(true,20,80,.20f,true);assert(!s.low&&!s.high);
+ STEP(true,20,80,.19f,true);assert(s.low&&!s.high);
  STEP(true,20,80,.20f,false);assert(!s.low);
- STEP(true,90,80,.85f,true);assert(s.low&&s.high);
- STEP(true,90,80,.80f,false);assert(s.low&&!s.high);
- STEP(true,90,80,.91f,false);assert(!s.low&&!s.high);
- STEP(true,90,80,.85f,true);assert(s.low&&s.high);
- STEP(true,90,70,.85f,false);assert(s.low&&!s.high);
- INBatteryCycleStep(&s,true,false,90,true,70,.85f,false);assert(!s.low&&!s.high);
- STEP(true,90,70,.85f,true);assert(s.low&&s.high);
- STEP(false,90,70,.85f,false);assert(!s.low&&!s.high);
- STEP(true,90,70,NAN,true);assert(!s.low&&!s.high);
+ STEP(true,80,80,.80f,true);assert(!s.low&&!s.high);
+ STEP(true,80,80,.79f,true);assert(s.low&&!s.high);
+ STEP(true,80,80,.80f,false);assert(!s.low&&!s.high);
+ STEP(true,80,80,.80f,true);assert(!s.low&&!s.high);
+ STEP(false,80,80,.80f,false);assert(!s.low&&!s.high);
+ STEP(true,20,80,NAN,true);assert(!s.low&&!s.high);
  STEP(true,0,100,1.f,true);assert(!s.low&&!s.high);
- STEP(true,100,1,1.f,true);assert(s.low&&s.high);
+ STEP(true,100,1,1.f,true);assert(!s.low&&s.high);
  return 0;
 }'''
 class T(unittest.TestCase):

@@ -43,7 +43,9 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
 // Extend validation to original off mode. Always fresh merge one key and read back.
 static BOOL INWriteGlobal(NSString *target) {
  NSDictionary *fresh=INReadDictionary(INGlobalPath());
- if (!fresh || !INCustomCPUValidMode(target)) { return NO; }
+ // New originals persist reset's stop flag. Automation must never undo an explicit
+ // native-restore/reset; the original manual mode selector is the resume authority.
+ if (!fresh || [fresh[@"thermalOverridesSuspended"] boolValue] || !INCustomCPUValidMode(target)) { return NO; }
  NSMutableDictionary *merged=[fresh mutableCopy];merged[@"thermalPowerMode"]=target;
  if (![merged writeToFile:INGlobalPath() atomically:YES]) { return NO; }
  if (![INReadDictionary(INGlobalPath())[@"thermalPowerMode"] isEqual:target]) { return NO; }

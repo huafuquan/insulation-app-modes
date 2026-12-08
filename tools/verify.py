@@ -15,7 +15,7 @@ for name,filt in filters.items():
     start=struct.unpack_from('<I',b,pos+8)[0]; deps.append(b[pos+start:pos+n].split(b'\0')[0].decode())
    pos+=n
   info.append({'cpu':h[1],'subtype':h[2],'dependencies':deps})
- assert len(info)==2 and {r['subtype']&0xffffff for r in info}=={0,2}
+ assert len(info)==1 and info[0]['subtype']&0xffffff==2
  assert all(r['cpu']==0x100000c for r in info)
  assert plistlib.loads((ROOT/(name+'.plist')).read_bytes())=={'Filter':filt}
  assert not (Path('pristine')/p.relative_to('stage')).exists(), 'original path collision'
@@ -24,4 +24,4 @@ for name,filt in filters.items():
   for cmd in [['xcrun','lipo','-info'],['xcrun','otool','-L'],['codesign','--verify','--strict','--verbose=2']]: subprocess.run(cmd+[str(p)],stdout=log,stderr=log,check=True)
 assert len(list(ROOT.iterdir()))==4
 Path('out/logs/verify.json').write_text(json.dumps(report,indent=2))
-print('PASS: standalone addon, no original path collision, precise filters, genuine arm64+arm64e, signed binaries')
+print('PASS: standalone addon, no original path collision, precise filters, genuine arm64e only, signed binaries')

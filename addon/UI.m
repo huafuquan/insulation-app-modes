@@ -797,7 +797,16 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     Method select = class_getInstanceMethod(root,NSSelectorFromString(@"insSelectMode:"));
     Method current = class_getInstanceMethod(root,NSSelectorFromString(@"insCurrentMode"));
     Method rootLoad = class_getInstanceMethod(root, @selector(viewDidLoad));
-    if (!specs || !height || !select || !current || !rootLoad || !INRegisterEntryCard()) return NO;
+    if (!specs || !height || !select || !current || !rootLoad) return NO;
+    // Capability/ABI gate, never a package-version gate. Verify every replacement
+    // against the audited Objective-C signatures before touching any IMP.
+    Method prefsMethod = class_getInstanceMethod(root, NSSelectorFromString(@"insPrefs"));
+    if (strcmp(method_getTypeEncoding(specs), "@16@0:8") ||
+        strcmp(method_getTypeEncoding(height), "d32@0:8@16@24") ||
+        strcmp(method_getTypeEncoding(select), "v24@0:8@16") ||
+        strcmp(method_getTypeEncoding(current), "@16@0:8") ||
+        strcmp(method_getTypeEncoding(prefsMethod), "@16@0:8") ||
+        strcmp(method_getTypeEncoding(rootLoad), "v16@0:8") || !INRegisterEntryCard()) return NO;
     INOriginalRootViewDidLoad = (void *)method_getImplementation(rootLoad);
     class_replaceMethod(root, @selector(viewDidLoad), (IMP)INRootViewDidLoad, method_getTypeEncoding(rootLoad));
     INOriginalSelectMode=(void *)method_getImplementation(select);

@@ -873,15 +873,14 @@ static void INImageAdded(__unused const struct mach_header *header, __unused int
 void INCustomCPUUIStart(void) {
     static dispatch_once_t once;dispatch_once(&once,^{
     // Independent of Insulation UI installation: BatteryUsageUI loads later.
-    static id lpmBundleObserver;
-    lpmBundleObserver=[NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INSettingsLPMInstall();}];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INSettingsLPMInstall();}];
     dispatch_async(dispatch_get_main_queue(), ^{INSettingsLPMInstall();});
     // dyld's add-image callback precedes Objective-C class registration, while
     // its queued retry may run only AFTER the first controller cached specifiers.
     // NSBundleDidLoadNotification is outside the dyld lock, after registration,
     // and is posted synchronously before the preference bundle loader returns.
-    static __attribute__((unused)) id bundleObserver;
-    bundleObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+    // Notification center owns these process-lifetime block observer tokens.
+    [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
         if (NSThread.isMainThread && InsulationInstallCustomCPUUI())
             __atomic_store_n(&INInstallComplete, 1, __ATOMIC_RELEASE);
         else INScheduleInstall();

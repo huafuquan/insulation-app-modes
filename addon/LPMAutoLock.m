@@ -84,16 +84,18 @@ static void INALInstall(void) {
  }
 }
 #import <mach-o/dyld.h>
-static int INALPending;
+static int INALPending, INALInstalled;
 static BOOL INALComplete(void) {
  return ([INALRole isEqualToString:@"SpringBoard"] && INALIdleOriginal) ||
  ([INALRole isEqualToString:@"profiled"] && INALRestrictionsOriginal) ||
  ([INALRole isEqualToString:@"Preferences"] && INALSettingsOriginal);
 }
 static void INALQueueInstall(void) {
+ if(__atomic_load_n(&INALInstalled,__ATOMIC_ACQUIRE))return;
  if(__atomic_exchange_n(&INALPending,1,__ATOMIC_ACQ_REL))return;
  dispatch_async(dispatch_get_main_queue(),^{
   if(!INALComplete())INALInstall();
+  if(INALComplete())__atomic_store_n(&INALInstalled,1,__ATOMIC_RELEASE);
   __atomic_store_n(&INALPending,0,__ATOMIC_RELEASE);
  });
 }

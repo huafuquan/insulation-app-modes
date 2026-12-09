@@ -75,11 +75,13 @@ static void chartInstall(void) {
   return;
  }
 }
-static int chartPending;
+static int chartPending, chartComplete;
 static void chartQueueInstall(void) {
+ if(__atomic_load_n(&chartComplete,__ATOMIC_ACQUIRE))return;
  if(__atomic_exchange_n(&chartPending,1,__ATOMIC_ACQ_REL))return;
  dispatch_async(dispatch_get_main_queue(),^{
   if(!chartAttempted)chartInstall();
+  if(chartAttempted)__atomic_store_n(&chartComplete,1,__ATOMIC_RELEASE);
   __atomic_store_n(&chartPending,0,__ATOMIC_RELEASE);
  });
 }

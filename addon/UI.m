@@ -535,9 +535,9 @@ static char INEntryToggleKey;
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 3; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 1 ? 6 : 4; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 1 ? 8 : 4; }
 - (void)lpmChanged:(UISwitch *)sender {
- NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"];
+ NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor",@"batteryResetUnavailable",@"wifiAutoCellular"];
  NSString *key=keys[sender.tag]; BOOL value=sender.on;
  if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[key]=@(value);})){sender.on=!value;INError(self);}
 }
@@ -578,13 +578,14 @@ static char INEntryToggleKey;
         return cell;
     }
     if(path.section==1) {
-        NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色"];
-        NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"];
+        NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色",@"重置电池统计数据按钮",@"连接WiFi自动关闭蜂窝"];
+        NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor",@"batteryResetUnavailable",@"wifiAutoCellular"];
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle=UITableViewCellSelectionStyleNone;cell.backgroundColor=INEntryBackground();
         cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();
         cell.textLabel.adjustsFontSizeToFitWidth=YES;cell.textLabel.minimumScaleFactor=.65;cell.textLabel.numberOfLines=1;
         UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=path.row;toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
+        if(path.row==6){toggle.on=NO;toggle.enabled=NO;toggle.accessibilityHint=@"不可用：尚未证实安全、限定电池统计范围的系统重置接口，不添加假重置按钮";cell.textLabel.textColor=UIColor.secondaryLabelColor;}
         toggle.accessibilityLabel=titles[path.row];[toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
     }
     NSInteger ruleRow = path.row;

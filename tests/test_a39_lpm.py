@@ -2,7 +2,7 @@ from pathlib import Path
 import subprocess,tempfile
 R=Path(__file__).resolve().parents[1]
 old=(R/'tests/test_a32_lpm.py').read_text();head=old.split("head=r'''",1)[1].split("'''",1)[0]
-helper=(R/'addon/CustomCPUPreferences.h').read_text().split('// Explicit interaction only.',1)[1]
+helper=(R/'addon/CustomCPUPreferences.h').read_text().split('// Explicit interaction only.',1)[1].split('\n',1)[1]
 policy=(R/'addon/LPMPolicy.h').read_text()
 body=r'''
 static NSMutableDictionary *p;

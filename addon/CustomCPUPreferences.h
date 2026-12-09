@@ -1,3 +1,4 @@
+#import "UnifiedStore.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -20,11 +21,10 @@ static inline NSString *INCustomCPUPlistPath(void) {
         if (mapped.length) path = mapped;
     }
     // Separate storage: the original whole-file writer can never erase custom keys.
-    return [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-customcpu.plist"];
+    return [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"hua.insulationhelper.plist"];
 }
 static inline NSDictionary *INCustomCPURead(void) {
-    id value = [NSDictionary dictionaryWithContentsOfFile:INCustomCPUPlistPath()];
-    return [value isKindOfClass:NSDictionary.class] ? value : @{};
+    return INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]) ?: @{};
 }
 static inline BOOL INCustomCPUValidMode(id mode) {
     return [mode isKindOfClass:NSString.class] &&
@@ -83,17 +83,8 @@ static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL co
 // with a cached dictionary. Observer owns its separate default-state file. Original
 // global CPU/display writers continue using insulation-prefs.plist without interference.
 static inline BOOL INCustomCPUUpdate(void (^mutation)(NSMutableDictionary *)) {
-    @synchronized(NSProcessInfo.processInfo) {
-        NSString *path = INCustomCPUPlistPath();
-        NSData *data = [NSData dataWithContentsOfFile:path];
-        id disk = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListMutableContainers format:NULL error:NULL] : nil;
-        // Never overwrite an unreadable or malformed existing file with an empty dictionary.
-        if (data && ![disk isKindOfClass:NSDictionary.class]) return NO;
-        if (!data && [[NSFileManager defaultManager] fileExistsAtPath:path]) return NO;
-        NSMutableDictionary *merged = disk ? [disk mutableCopy] : [NSMutableDictionary dictionary];
-        mutation(merged);
-        if (![merged writeToFile:path atomically:YES]) return NO;
-        notify_post(INCustomCPUNotification);
-        return YES;
-    }
+    BOOL changed=NO;
+    BOOL ok=INStoreTransactionChanged([INCustomCPUPlistPath() stringByDeletingLastPathComponent],mutation,&changed);
+    if(ok && changed)notify_post(INCustomCPUNotification);
+    return ok;
 }

@@ -63,6 +63,7 @@ static void INQueueEvaluation(void);
 - (void)dealloc { [_observer setDelegate:nil queue:NULL]; }
 @end
 static INCallState *inCallState;
+static BOOL inCallNeeded;
 
 static dispatch_source_t inTimer;
 static NSDictionary *inPrefs;
@@ -97,8 +98,9 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
     return *known ? ((BOOL(*)(id,SEL))objc_msgSend)(o,NSSelectorFromString(key)) : NO;
 }
 #import "ManualCC.h"
+#import "LPMPolicy.h"
 static void INReload(void) {
-    inPrefs = INCustomCPURead();
+    inPrefs = INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
     BOOL ready=INPrepareDefault(inPrefs);
     
     inGlobal=ready ? inDefault : nil;
@@ -123,7 +125,7 @@ static NSString *INBundle(id scene) {
 static void INPublish(unsigned code) {
     NSString *target=code==1 ? @"off" : code==2 ? @"lowPower" : code==3 ? @"fullPower" : inGlobal;
     
-    INSubmit(target);
+    INSubmitSnapshot(target,inPrefs);
 }
 static void INEvaluate(void) {
     NSCAssert(NSThread.isMainThread,@"main-thread observer");
@@ -134,6 +136,9 @@ static void INEvaluate(void) {
         INReload();
         INBatteryUpdate(inPrefs, UIDevice.currentDevice.batteryLevel);
         BOOL enabled=[inPrefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] && [inPrefs[INCustomCPUEnabledKey] boolValue];
+        BOOL callNeeded=enabled && INCustomCPUValidMode(inPrefs[INCallModeKey]);
+        if(callNeeded && !inCallNeeded){inCallState.known=NO;inCallState.connected=NO;[inCallState refresh];}
+        inCallNeeded=callNeeded;
         BOOL release=inDidEvaluate && inWasEnabled && !enabled;
         inDidEvaluate=YES; inWasEnabled=enabled;
         if (!enabled) {
@@ -154,6 +159,12 @@ static void INEvaluate(void) {
         NSString *rule = INRuleOverride(inPrefs, known && locked, inCallState.known && inCallState.connected, UIDevice.currentDevice.batteryLevel, inBatteryCycle.low, inBatteryCycle.high);
         // App rules outrank other rules only with verified unlocked visibility.
         if (!known || locked) { INPublish(INCode(rule)); return; }
+        NSDictionary *modes=inPrefs[INCustomCPUModesKey];
+        BOOL needsScenes=NO;
+        if([modes isKindOfClass:NSDictionary.class])for(id bundle in modes) {
+            if([bundle isKindOfClass:NSString.class] && [bundle length] && INCustomCPUValidMode(modes[bundle])) {needsScenes=YES;break;}
+        }
+        if(!needsScenes){INPublish(INCode(rule));return;}
         id manager = INGet(NSClassFromString(@"FBSceneManager"),@"sharedInstance");
         SEL selector = NSSelectorFromString(@"enumerateScenesWithBlock:");
         NSMethodSignature *sig = [manager methodSignatureForSelector:selector];
@@ -213,6 +224,7 @@ static void INEvaluate(void) {
         if (!incomplete && custom && seen.count) code=INCode(winner);
         else code=INCode(rule);
     } @catch (__unused NSException *e) { code=0; }
+    @finally { INLPMEvaluateSnapshot(inPrefs ?: @{}); }
     INPublish(code);
 }
 static void INQueueEvaluation(void) {
@@ -220,14 +232,15 @@ static void INQueueEvaluation(void) {
     inQueued=YES;
     dispatch_async(dispatch_get_main_queue(),^{inQueued=NO; INEvaluate();});
 }
-__attribute__((constructor)) static void INObserverStart(void) {
+extern "C" void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
+    static dispatch_once_t once;dispatch_once(&once,^{
     INBatteryStart();
     dispatch_async(dispatch_get_main_queue(),^{
         INLoadVisibilityCategory();
         inCallState = [INCallState new];
         UIDevice.currentDevice.batteryMonitoringEnabled = YES;
-        for (NSNotificationName name in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification]) {
+        for (NSNotificationName name in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification, NSProcessInfoPowerStateDidChangeNotification]) {
             [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
                 queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INQueueEvaluation();}];
         }
@@ -243,8 +256,9 @@ __attribute__((constructor)) static void INObserverStart(void) {
         // One bounded scene pass every two seconds; no window-tree enumeration.
         // No verified scene lifecycle callback is available in the supplied headers.
         dispatch_source_set_timer(inTimer,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),2*NSEC_PER_SEC,100*NSEC_PER_MSEC);
-        dispatch_source_set_event_handler(inTimer,^{[inCallState refresh]; INEvaluate();});
+        dispatch_source_set_event_handler(inTimer,^{if(inCallNeeded)[inCallState refresh]; INQueueEvaluation();});
         dispatch_resume(inTimer);
         INEvaluate();
+    });
     });
 }

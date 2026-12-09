@@ -462,7 +462,7 @@ static UIImage *INBatteryEntryImage(void) {
 }
 @end
 
-@interface INCPUEntryCell : PSTableCell
+@interface INCPUEntryCell : UITableViewCell
 // A method donor only. Instances are allocated from the runtime subclass of
 // InsulationCardCell below, never from this PSTableCell subclass.
 // No initializer override: the original card's three-argument initializer calls
@@ -534,8 +534,13 @@ static char INEntryToggleKey;
     [self.tableView registerClass:INCPURuleCell.class forCellReuseIdentifier:@"INCPURule"];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 2; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : 4; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { (void)tableView; return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section == 0 ? 1 : section == 1 ? 6 : 4; }
+- (void)lpmChanged:(UISwitch *)sender {
+ NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"];
+ NSString *key=keys[sender.tag]; BOOL value=sender.on;
+ if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[key]=@(value);})){sender.on=!value;INError(self);}
+}
 - (void)chargingChanged:(UISwitch *)sender {
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *p){ p[INChargingDefaultKey] = @(value); })) { sender.on = !value; INError(self); }
@@ -563,21 +568,31 @@ static char INEntryToggleKey;
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.backgroundColor = INEntryBackground();
-        cell.textLabel.text = @"充电解除限制"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
+        cell.textLabel.text = @"充电解除所有限制条件"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
         cell.textLabel.adjustsFontSizeToFitWidth = YES; cell.textLabel.minimumScaleFactor = 0.65; cell.textLabel.numberOfLines = 1;
         UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INOrange();
         id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
-        toggle.accessibilityLabel = @"充电解除限制"; toggle.accessibilityHint = @"接电时恢复主页 CPU 默认，而非无限性能；受温控自定义总开关控制";
+        toggle.accessibilityLabel = @"充电解除所有限制条件"; toggle.accessibilityHint = @"接电时系统省电强制关闭；温控保持原充电恢复默认规则";
         [toggle addTarget:self action:@selector(chargingChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = toggle;
         return cell;
+    }
+    if(path.section==1) {
+        NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色"];
+        NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor"];
+        UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle=UITableViewCellSelectionStyleNone;cell.backgroundColor=INEntryBackground();
+        cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();
+        cell.textLabel.adjustsFontSizeToFitWidth=YES;cell.textLabel.minimumScaleFactor=.65;cell.textLabel.numberOfLines=1;
+        UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=path.row;toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
+        toggle.accessibilityLabel=titles[path.row];[toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
     }
     NSInteger ruleRow = path.row;
     INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
     NSString *key = ruleRow == 0 ? INLockModeKey : ruleRow == 1 ? INCallModeKey : ruleRow == 2 ? INBatteryModeKey : INLowBatteryModeKey;
     NSString *thresholdKey = ruleRow == 3 ? INLowBatteryThresholdKey : INBatteryThresholdKey;
     NSDictionary *prefs = INCustomCPURead();
-    NSString *title = ruleRow == 0 ? @"锁屏自动开启" : ruleRow == 1 ? @"通话自动开启" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
+    NSString *title = ruleRow == 0 ? @"系统锁屏自动开启模式" : ruleRow == 1 ? @"系统通话自动开启模式" : [NSString stringWithFormat:@"电量%@（%ld%%）开启", ruleRow == 3 ? @"低于" : @"高于", (long)INRuleThreshold(prefs, thresholdKey)];
     [cell.ruleTitle setTitle:title forState:UIControlStateNormal];
     cell.ruleTitle.accessibilityLabel = title;
     cell.ruleTitle.accessibilityHint = ruleRow < 2 ? @"未选模式时禁用" : @"点击编辑电量阈值";
@@ -703,22 +718,16 @@ static void INTileTapped(id self, SEL selector, id sender) {
     INSelectionFeedbackSurfaces(sender, thumb);
 }
 static void (*INOriginalSelectMode)(id, SEL, NSString *);
-static NSString *(*INOriginalCurrentMode)(id, SEL);
-static NSString *INUIStoredDefault(void) {
-    id manual=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent])[@"mode"] ?: INCustomCPURead()[@"homeCPUMode"];
-    if (INCustomCPUValidMode(manual)) return manual;
-    NSString *path=[[INCustomCPUPlistPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-appmode6-state.plist"];
-    id saved=[NSDictionary dictionaryWithContentsOfFile:path][@"defaultMode"];
-    return INCustomCPUValidMode(saved) ? saved : nil;
-}
-static NSString *INCurrentMode(id self, SEL selector) {
-    return INUIStoredDefault() ?: INOriginalCurrentMode(self,selector);
-}
 static void INSelectMode(id self, SEL selector, NSString *mode) {
     if (!INCustomCPUValidMode(mode)) { INOriginalSelectMode(self,selector,mode); return; }
     // Call original BEFORE persisting the new UI value: its duplicate-value guard
     // must compare against the previous default, not the just-selected value.
     INOriginalSelectMode(self,selector,mode);
+    // Original selector is void: persistence, not the requested UI value, is
+    // the only observable success boundary. Never publish an uncommitted intent.
+    NSString *nativePath=[[INCustomCPUPlistPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-prefs.plist"];
+    NSDictionary *native=[NSDictionary dictionaryWithContentsOfFile:nativePath];
+    if (![native[@"thermalPowerMode"] isEqual:mode] || [native[@"thermalOverridesSuspended"] boolValue]) { INError(self); return; }
     if (!INManualWrite([INCustomCPUPlistPath() stringByDeletingLastPathComponent],mode,@"home")) {
         INError(self); return;
     }
@@ -773,9 +782,21 @@ static CGFloat INHeight(id self, SEL selector, UITableView *table, NSIndexPath *
 // Vendor viewDidLoad (0x4080) sets title then largeTitleDisplayMode=Always
 // at 0x40d8. Override only this verified root's item after the original runs.
 // Retain its compact title/back stack; never mutate the shared navigation bar.
+// Only real, already-created Preferences controllers are retained weakly.
+static NSHashTable *INVisibleRoots;
+static void INRefreshExternal(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (UIViewController *root in INVisibleRoots.allObjects) {
+            if (root.isViewLoaded && root.view.window && [root respondsToSelector:NSSelectorFromString(@"refreshCards")])
+                ((void(*)(id,SEL))objc_msgSend)(root,NSSelectorFromString(@"refreshCards"));
+        }
+    });
+}
 static void (*INOriginalRootViewDidLoad)(id, SEL);
 static void INRootViewDidLoad(id self, SEL selector) {
     INOriginalRootViewDidLoad(self, selector);
+    if (!INVisibleRoots) INVisibleRoots=[NSHashTable weakObjectsHashTable];
+    [INVisibleRoots addObject:self];
     ((UIViewController *)self).navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 }
 // Vendor home cards and shared navigation bar are intentionally untouched.
@@ -810,9 +831,7 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
     INOriginalRootViewDidLoad = (void *)method_getImplementation(rootLoad);
     class_replaceMethod(root, @selector(viewDidLoad), (IMP)INRootViewDidLoad, method_getTypeEncoding(rootLoad));
     INOriginalSelectMode=(void *)method_getImplementation(select);
-    INOriginalCurrentMode=(void *)method_getImplementation(current);
     class_replaceMethod(root,NSSelectorFromString(@"insSelectMode:"),(IMP)INSelectMode,method_getTypeEncoding(select));
-    class_replaceMethod(root,NSSelectorFromString(@"insCurrentMode"),(IMP)INCurrentMode,method_getTypeEncoding(current));
     INOriginalSpecifiers = (void *)method_getImplementation(specs);
     INOriginalHeight = (void *)method_getImplementation(height);
     // class_replaceMethod avoids modifying a superclass if an implementation is inherited.
@@ -830,6 +849,13 @@ __attribute__((visibility("default"))) BOOL InsulationInstallCustomCPUUI(void) {
         INOriginalTileTapped = (void *)method_getImplementation(tileTap);
         class_replaceMethod(card, NSSelectorFromString(@"tileTapped:"), (IMP)INTileTapped, method_getTypeEncoding(tileTap));
     }
+    static dispatch_once_t refreshOnce;
+    dispatch_once(&refreshOnce, ^{
+        int token;
+        notify_register_dispatch("com.doimty.insulation-executePuppetEvent", &token, dispatch_get_main_queue(), ^(__unused int t){ INRefreshExternal(); });
+        notify_register_dispatch(INManualNotify, &token, dispatch_get_main_queue(), ^(__unused int t){ INRefreshExternal(); });
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){ INRefreshExternal(); }];
+    });
     installed = YES; return YES;
 }
 // dyld invokes callbacks for every already-loaded image during registration.
@@ -848,7 +874,13 @@ static void INImageAdded(__unused const struct mach_header *header, __unused int
     // Never query Objective-C classes or dlopen inside dyld's callback lock.
     INScheduleInstall();
 }
-__attribute__((constructor)) static void INCustomCPUUIStart(void) {
+#import "SettingsLPMSync.h"
+void INCustomCPUUIStart(void) {
+    static dispatch_once_t once;dispatch_once(&once,^{
+    // Independent of Insulation UI installation: BatteryUsageUI loads later.
+    static id lpmBundleObserver;
+    lpmBundleObserver=[NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INSettingsLPMInstall();}];
+    dispatch_async(dispatch_get_main_queue(), ^{INSettingsLPMInstall();});
     // dyld's add-image callback precedes Objective-C class registration, while
     // its queued retry may run only AFTER the first controller cached specifiers.
     // NSBundleDidLoadNotification is outside the dyld lock, after registration,
@@ -861,4 +893,5 @@ __attribute__((constructor)) static void INCustomCPUUIStart(void) {
     }];
     _dyld_register_func_for_add_image(INImageAdded);
     INScheduleInstall();
+    });
 }

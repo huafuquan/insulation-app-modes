@@ -4,20 +4,26 @@ from pathlib import Path
 stage=Path('stage'); dest=stage/'Library/MobileSubstrate/DynamicLibraries'
 if stage.exists(): shutil.rmtree(stage)
 dest.mkdir(parents=True)
-filters={'InsulationCustomCPUUI':{'Bundles':['com.apple.Preferences']},'InsulationAppModeObserver':{'Executables':['SpringBoard']}}
+filters={'InsulationHelper':{'Executables':['SpringBoard','Preferences','backboardd','profiled']}}
 for name,filt in filters.items():
  shutil.copy2(Path('out/dylibs')/(name+'.dylib'),dest/(name+'.dylib'))
  os.chmod(dest/(name+'.dylib'),0o755)
  (dest/(name+'.plist')).write_bytes(plistlib.dumps({'Filter':filt}))
 control=stage/'DEBIAN'; control.mkdir()
-(control/'control').write_text('''Package: io.github.huafuquan.insulation-appmodes
-Name: Insulation App Modes Add-on
-Version: 0.1.43.5+appmode23
+(control/'control').write_text('''Package: hua.insulationhelper
+Name: Insulation Helper
+Version: 0.1.43.5+appmode36
 Architecture: iphoneos-arm64e
-Maintainer: huafuquan
+Maintainer: hua
+Author: hua
+Replaces: io.github.huafuquan.insulation-appmodes
+Conflicts: io.github.huafuquan.insulation-appmodes
+Provides: io.github.huafuquan.insulation-appmodes
 Section: Tweaks
 Depends: firmware (>= 15.0), com.doimty.insulation, mobilesubstrate (>= 0.9.5000), preferenceloader
 Description: Independent application mode settings for the original Insulation package.
  Original package files remain untouched. RootHide bootstrap is required.
 ''')
-print('PASS: independent addon tree, two precise loader filters, no vendor binaries or maintainer scripts')
+with (control/'control').open('a') as f:
+ f.write('Installed-Size: '+str(sum((p.stat().st_size+1023)//1024 for p in dest.iterdir()))+'\n')
+print('PASS: independent addon tree, one paired-process loader filter, no vendor binaries or maintainer scripts')

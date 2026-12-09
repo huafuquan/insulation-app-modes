@@ -5,18 +5,16 @@
 static INBatteryCycle inBatteryCycle;
 static BOOL inBatteryDirty;
 static NSString *inBatteryRevision, *inBatteryLowMode, *inBatteryHighMode;
-static NSString *INBatteryStatePath(void) {
- return [[INCustomCPUPlistPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-battery-cycle-v1.plist"];
-}
+
 static NSString *INBatteryRevision(NSDictionary *intent) {
  id r=intent[@"revision"];return [r isKindOfClass:NSString.class] && [r length] ? r : nil;
 }
 static BOOL INBatterySave(INBatteryCycle s, NSString *revision, NSString *lowMode, NSString *highMode) {
  NSDictionary *d=@{@"version":@1,@"revision":revision ?: @"",@"low":@(s.low),@"high":@(s.high),@"lowThreshold":@(s.lowThreshold),@"highThreshold":@(s.highThreshold),@"lowMode":lowMode ?: @"",@"highMode":highMode ?: @""};
- return [d writeToFile:INBatteryStatePath() atomically:YES];
+ return INCustomCPUUpdate(^(NSMutableDictionary *store){NSMutableDictionary *next=[store[@"batteryCycleV1"] isKindOfClass:NSDictionary.class]?[store[@"batteryCycleV1"] mutableCopy]:[NSMutableDictionary dictionary];[next addEntriesFromDictionary:d];store[@"batteryCycleV1"]=next;});
 }
 static void INBatteryStart(void) {
- NSDictionary *d=INReadDictionary(INBatteryStatePath());
+ NSDictionary *d=INCustomCPURead()[@"batteryCycleV1"];
  if ([d[@"version"] isEqual:@1] && [d[@"revision"] isKindOfClass:NSString.class]) {
   inBatteryRevision=d[@"revision"];
   inBatteryCycle=(INBatteryCycle){[d[@"low"] boolValue],[d[@"high"] boolValue],[d[@"lowThreshold"] intValue],[d[@"highThreshold"] intValue]};
@@ -29,7 +27,7 @@ static void INBatteryStart(void) {
  }
 }
 static void INBatteryUpdate(NSDictionary *prefs, float level) {
- NSDictionary *intent=INManualRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
+ NSDictionary *intent=INManualSnapshot(prefs);
  NSString *revision=INBatteryRevision(intent);
  BOOL manual=revision && ![revision isEqual:inBatteryRevision];
  NSString *lowMode=INCustomCPUValidMode(prefs[INLowBatteryModeKey]) ? prefs[INLowBatteryModeKey] : @"";

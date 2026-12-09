@@ -766,6 +766,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     PSSpecifier *group = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:0 edit:Nil];
     if (!group) return original;
     [group setProperty:@"insulation-customcpu-group-appmode11" forKey:@"id"];
+    [group setProperty:@"Insulation Helper 0.1.44" forKey:@"footerText"];
     NSMutableArray *updated = [original mutableCopy];
     [updated insertObjects:@[group, spec] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(modeIndex+1, 2)]];
     // Original specifiers at 0x4000 caches via valueForKey:/setValue:forKey: @"_specifiers".

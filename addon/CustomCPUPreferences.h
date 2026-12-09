@@ -88,4 +88,3 @@ static inline BOOL INCustomCPUUpdate(void (^mutation)(NSMutableDictionary *)) {
     if(ok && changed)notify_post(INCustomCPUNotification);
     return ok;
 }
-

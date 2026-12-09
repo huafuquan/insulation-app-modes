@@ -11,7 +11,7 @@ mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
 plutil -p "$SDK/SDKSettings.plist"
-for test in policy a36 a36_before a36_store a36_legacy a36_coordinator a33_native a33_lpm a34_lpm a35 a35_entry; do
+for test in policy a36 a36_before a36_store a36_legacy a36_coordinator a36_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
  python3 "tests/test_$test.py"
 done
 # Historical a20 suite superseded by exact a30 production harness.

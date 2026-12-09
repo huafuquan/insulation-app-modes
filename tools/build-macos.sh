@@ -22,6 +22,7 @@ for src in UI.m Observer.mm Entry.m LPMVisual.m LPMRefresh.m LPMAutoLock.m Batte
  driver=clang; extra=(); if [[ "$src" == *.mm ]]; then driver=clang++; extra=(-std=c++17); fi
  xcrun "$driver" -target arm64e-apple-ios14.0 -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra ${extra[@]+"${extra[@]}"} -c "addon/$src" -o "out/${src}.o"
 done
+xcrun clang -target arm64e-apple-ios14.0 -isysroot "$SDK" -fobjc-arc -fblocks -O2 -S addon/BatteryChartColor.m -o out/BatteryChartColor-arm64e.asm
 name=InsulationHelper
 xcrun clang++ -target arm64e-apple-ios14.0 -isysroot "$SDK" -dynamiclib out/UI.m.o out/Observer.mm.o out/Entry.m.o out/LPMVisual.m.o out/LPMRefresh.m.o out/LPMAutoLock.m.o out/BatteryChartColor.m.o -o "out/dylibs/$name.dylib" -install_name "@loader_path/$name.dylib" -Wl,-headerpad,0x1000 -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework CallKit -lobjc
 cp "out/dylibs/$name.dylib" "out/unstripped/$name.dylib"

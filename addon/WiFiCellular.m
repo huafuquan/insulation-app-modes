@@ -2,6 +2,7 @@
 #import "CustomCPUPreferences.h"
 #import <Network/Network.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #include <string.h>
 #include "WiFiState.h"
 static INWiFiState inWiFiState;
@@ -46,10 +47,40 @@ static void INWiFiEvent(void) {
   }
  });
 }
+// Candidate selectors evidenced in real runtime headers; target availability and
+// complete no-argument void ABI are checked at runtime. Never infer a notification.
+static void (*inWiFiLinkOriginal)(id,SEL), (*inWiFiPowerOriginal)(id,SEL);
+static BOOL inWiFiHooksInstalled;
+static void INWiFiDeliver(void) {
+ // Always enqueue after original cache update; capture session before queueing.
+ uint64_t session=__atomic_load_n(&inWiFiSession,__ATOMIC_ACQUIRE);
+ dispatch_async(dispatch_get_main_queue(),^{if(session==inWiFiSession && inWiFiState.enabled)INWiFiEvent();});
+}
+static void INWiFiLink(id self,SEL cmd){inWiFiLinkOriginal(self,cmd);INWiFiDeliver();}
+static void INWiFiPower(id self,SEL cmd){inWiFiPowerOriginal(self,cmd);INWiFiDeliver();}
+static BOOL INWiFiHook(Class c,const char *name,IMP replacement,void (**original)(id,SEL)) {
+ SEL sel=sel_registerName(name);Method m=class_getInstanceMethod(c,sel);
+ if(!m || method_getNumberOfArguments(m)!=2)return NO;
+ char *r=method_copyReturnType(m),*a=method_copyArgumentType(m,0),*b=method_copyArgumentType(m,1);
+ BOOL valid=r && !strcmp(r,"v") && a && !strcmp(a,"@") && b && !strcmp(b,":");free(r);free(a);free(b);
+ if(!valid)return NO;
+ IMP old=method_getImplementation(m);if(!old || old==replacement)return NO;
+ *original=(void(*)(id,SEL))old;
+ // class_replaceMethod creates an own slot if inherited; never mutate superclass.
+ class_replaceMethod(c,sel,replacement,method_getTypeEncoding(m));return YES;
+}
+static void INWiFiInstallHooks(void) {
+ if(inWiFiHooksInstalled)return;
+ Class c=NSClassFromString(@"SBWiFiManager");if(!c)return;
+ if(!inWiFiLinkOriginal)INWiFiHook(c,"_linkDidChange",(IMP)INWiFiLink,&inWiFiLinkOriginal);
+ if(!inWiFiPowerOriginal)INWiFiHook(c,"_powerStateDidChange",(IMP)INWiFiPower,&inWiFiPowerOriginal);
+ inWiFiHooksInstalled=inWiFiLinkOriginal && inWiFiPowerOriginal;
+}
 static void INWiFiReload(void) {
+ INWiFiInstallHooks();
  BOOL desired=[INCustomCPURead()[@"wifiAutoCellular"] boolValue];
  if(desired==inWiFiState.enabled){if(desired)INWiFiEvent();return;}
- INWiFiStateEnable(&inWiFiState,desired);++inWiFiSession;
+ INWiFiStateEnable(&inWiFiState,desired);__atomic_add_fetch(&inWiFiSession,1,__ATOMIC_ACQ_REL);
  if(!desired){
   if(inWiFiMonitor){nw_path_monitor_cancel(inWiFiMonitor);inWiFiMonitor=nil;}
   if(inWiFiActive){[NSNotificationCenter.defaultCenter removeObserver:inWiFiActive];inWiFiActive=nil;}
@@ -59,7 +90,7 @@ static void INWiFiReload(void) {
   void *h=dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",RTLD_LAZY);
   if(h){inDataRead=(int(*)(void))dlsym(h,"CTCellularDataPlanGetIsEnabled");inDataWrite=(void(*)(int))dlsym(h,"CTCellularDataPlanSetIsEnabled");}
  }
- uint64_t session=inWiFiSession;
+ uint64_t session=__atomic_load_n(&inWiFiSession,__ATOMIC_ACQUIRE);
  inWiFiMonitor=nw_path_monitor_create_with_type(nw_interface_type_wifi);
  nw_path_monitor_set_queue(inWiFiMonitor,dispatch_get_main_queue());
  nw_path_monitor_set_update_handler(inWiFiMonitor,^(__unused nw_path_t path){if(session==inWiFiSession)INWiFiEvent();});

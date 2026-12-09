@@ -20,7 +20,7 @@ static void INSettingsLPMSet(id self,SEL cmd,id value,id spec) {
  BOOL valid=[value isKindOfClass:NSNumber.class] && INSettingsLPMBound(self,spec);
  BOOL on=valid?[value boolValue]:NO;
  INSettingsLPMOriginal(self,cmd,value,spec);
- if(valid && !INCustomCPUUpdate(^(NSMutableDictionary *p){p[@"lpmAlways"]=@(on);})) {
+ if(valid && !INCustomCPUUpdate(^(NSMutableDictionary *p){INLPMRecordManual(p,on);})) {
   // Fail closed: no delayed/stale retry can overwrite a later user action.
   NSLog(@"[InsulationHelper] Settings LPM intent save failed");
  }

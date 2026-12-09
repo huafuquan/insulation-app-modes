@@ -244,6 +244,7 @@ extern "C" void INObserverStart(void) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
     static dispatch_once_t once;dispatch_once(&once,^{
     INBatteryStart();
+    inLPMManualRevision=[INCustomCPURead()[@"lpmManualV1"][@"revision"] copy];
     dispatch_async(dispatch_get_main_queue(),^{
         INLoadVisibilityCategory();
         inCallState = [INCallState new];

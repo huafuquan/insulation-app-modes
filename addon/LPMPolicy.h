@@ -7,11 +7,30 @@ static NSTimeInterval inLPMNext;
 // Only a combined automation falling edge owns an OFF request. Once OFF is
 // observed, inactive polling releases ownership so a later manual ON survives.
 static BOOL inLPMAutomationWasActive, inLPMReleasePending;
+// Runtime per charging-hit cycle ownership; no persisted charging preference changes.
+static NSString *inLPMManualRevision;
+static BOOL inLPMChargingHit, inLPMChargingOverride;
+static int inLPMChargingManual;
+static NSDictionary *inLPMChargingConfig;
+static void INLPMChargingStep(NSDictionary *p,BOOL external) {
+ BOOL hit=[p[INChargingDefaultKey] boolValue] && external;
+ NSDictionary *intent=[p[@"lpmManualV1"] isKindOfClass:NSDictionary.class]?p[@"lpmManualV1"]:nil;
+ NSString *revision=[intent[@"revision"] isKindOfClass:NSString.class]?intent[@"revision"]:nil;
+ BOOL changed=revision && ![revision isEqual:inLPMManualRevision];
+ NSDictionary *config=@{@"charge":p[INChargingDefaultKey] ?: @NO,@"lock":p[@"lpmLock"] ?: @NO,@"low":p[@"lpmLowMode"] ?: @NO};
+ if(!hit || !inLPMChargingHit || ![config isEqual:inLPMChargingConfig])inLPMChargingOverride=NO;
+ inLPMChargingConfig=config;
+ // A new explicit interaction made while charging may override this cycle.
+ // Baseline old revisions are consumed outside hit; never resurrect on replug.
+ if(hit && changed && [intent[@"charging"] boolValue]){inLPMChargingOverride=YES;inLPMChargingManual=[intent[@"on"] boolValue];}
+ inLPMManualRevision=revision;inLPMChargingHit=hit;
+}
 static int INLPMResolve(NSDictionary *p,BOOL external,BOOL locked,BOOL low,BOOL actual) {
+ INLPMChargingStep(p,external);
  BOOL hit=([p[@"lpmLock"] boolValue]&&locked)||([p[@"lpmLowMode"] boolValue]&&low);
  if(inLPMAutomationWasActive&&!hit)inLPMReleasePending=YES;
  inLPMAutomationWasActive=hit;
- if([p[INChargingDefaultKey] boolValue]&&external){inLPMReleasePending=NO;return 0;}
+ if([p[INChargingDefaultKey] boolValue]&&external){inLPMReleasePending=NO;return inLPMChargingOverride?inLPMChargingManual:0;}
  if([p[@"lpmAlways"] boolValue]||hit){inLPMReleasePending=NO;return 1;}
  if(inLPMReleasePending){if(actual)return 0;inLPMReleasePending=NO;}
  return -1;

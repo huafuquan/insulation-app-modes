@@ -13,6 +13,7 @@ static NSString *INChargingDefaultKey=@"chargingRestoreDefault";
 typedef NS_ENUM(NSInteger,UIDeviceBatteryState){UIDeviceBatteryStateUnknown,UIDeviceBatteryStateUnplugged,UIDeviceBatteryStateCharging,UIDeviceBatteryStateFull};
 @interface UIDevice:NSObject
 @property UIDeviceBatteryState batteryState;
+@property BOOL batteryMonitoringEnabled;
 +(instancetype)currentDevice;
 @end
 @implementation UIDevice

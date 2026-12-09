@@ -539,7 +539,7 @@ static char INEntryToggleKey;
 - (void)lpmChanged:(UISwitch *)sender {
  NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor",@"wifiAutoCellular"];
  NSString *key=keys[sender.tag]; BOOL value=sender.on;
- if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[key]=@(value);})){sender.on=!value;INError(self);}
+ if(!INCustomCPUUpdate(^(NSMutableDictionary *p){if([key isEqual:@"lpmAlways"])INLPMRecordManual(p,value);else p[key]=@(value);})){sender.on=!value;INError(self);}
 }
 - (void)chargingChanged:(UISwitch *)sender {
     BOOL value = sender.on;

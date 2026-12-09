@@ -17,10 +17,8 @@ static void replace(Class c,SEL s,IMP imp,IMP *old) {
 static void battery(id self,SEL cmd,BOOL input) {
  // Keep the real local input for OFF replay. Never falsify NSProcessInfo LPM.
  if(!replaying)[batteryInputs setObject:@(input) forKey:self];
- BOOL suppress=NO;
- Method charging=class_getInstanceMethod(object_getClass(self),sel_registerName("chargingState"));
- if(color && ABI(charging,"q",NULL))suppress=((NSInteger(*)(id,SEL))objc_msgSend)(self,sel_registerName("chargingState"))==0;
- batteryOrig(self,cmd,suppress?NO:input);
+ // Mask only the local saver input. System charging state/color/lightning remain untouched.
+ batteryOrig(self,cmd,color?NO:input);
  Method fill=class_getInstanceMethod(object_getClass(self),sel_registerName("_updateFillColor"));
  if(ABI(fill,"v",NULL))((void(*)(id,SEL))objc_msgSend)(self,sel_registerName("_updateFillColor"));
 }

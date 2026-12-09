@@ -9,7 +9,7 @@ static NSDictionary *INStoreDisk(NSString *path, BOOL *ok) {
  NSData *data=[NSData dataWithContentsOfFile:path];
  id d=data?[NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL]:nil;
  *ok=(!data && ![[NSFileManager defaultManager] fileExistsAtPath:path]) || [d isKindOfClass:NSDictionary.class];
- return [d isKindOfClass:NSDictionary.class]?d:@{};
+ return [d isKindOfClass:NSDictionary.class]?[d copy]:@{};
 }
 static BOOL INStoreTransactionChanged(NSString *dir, void (^mutation)(NSMutableDictionary *), BOOL *changed) {
  if(changed)*changed=NO;

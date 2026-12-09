@@ -15,6 +15,7 @@
 static void INQueueEvaluation(void);
 @interface INCallState : NSObject <CXCallObserverDelegate> {
     int _refreshPending;
+    int _refreshAgain;
 }
 @property(strong) CXCallObserver *observer;
 @property BOOL connected;
@@ -34,7 +35,9 @@ static void INQueueEvaluation(void);
 }
 - (void)refresh {
     // calls may block during initial retrieval; never block SpringBoard main.
+    __atomic_store_n(&_refreshAgain, 1, __ATOMIC_RELEASE);
     if (__atomic_exchange_n(&_refreshPending, 1, __ATOMIC_ACQ_REL)) return;
+    __atomic_store_n(&_refreshAgain, 0, __ATOMIC_RELEASE);
     __weak INCallState *weakSelf = self;
     dispatch_async(self.queue, ^{
         INCallState *s = weakSelf; if (!s) return;
@@ -54,6 +57,7 @@ static void INQueueEvaluation(void);
             owner.known = known; owner.connected = value;
             __atomic_store_n(&owner->_refreshPending, 0, __ATOMIC_RELEASE);
             if (changed) INQueueEvaluation();
+            if (__atomic_exchange_n(&owner->_refreshAgain,0,__ATOMIC_ACQ_REL)) [owner refresh];
         });
     });
 }
@@ -65,7 +69,6 @@ static void INQueueEvaluation(void);
 static INCallState *inCallState;
 static BOOL inCallNeeded;
 
-static dispatch_source_t inTimer;
 static NSDictionary *inPrefs;
 static NSString *inGlobal;
 static BOOL inQueued, inWasEnabled, inDidEvaluate;
@@ -99,8 +102,12 @@ static BOOL INFlag(id o, NSString *key, BOOL *known) {
 }
 #import "ManualCC.h"
 #import "LPMPolicy.h"
+#import "SceneEvents.h"
+#import "ScreenCoreEvents.h"
 static void INReload(void) {
-    inPrefs = INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
+    if (!inPrefsInvalid && inPrefs) return;
+    inPrefsInvalid=NO;
+    inPrefs = [INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]) copy];
     BOOL ready=INPrepareDefault(inPrefs);
     
     inGlobal=ready ? inDefault : nil;
@@ -144,7 +151,7 @@ static void INEvaluate(void) {
         if (!enabled) {
             // Cancel an older queued automatic decision. Restore only on the edge;
             // a cold disabled observer never takes ownership of the global mode.
-            inPending=nil;
+            INCancelPending();
             if (release && inGlobal) INPublish(0);
             return;
         }
@@ -228,6 +235,7 @@ static void INEvaluate(void) {
     INPublish(code);
 }
 static void INQueueEvaluation(void) {
+    if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{INQueueEvaluation();}); return; }
     if (inQueued) return;
     inQueued=YES;
     dispatch_async(dispatch_get_main_queue(),^{inQueued=NO; INEvaluate();});
@@ -245,19 +253,16 @@ extern "C" void INObserverStart(void) {
                 queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INQueueEvaluation();}];
         }
         int token;
-        notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
-        notify_register_dispatch(INManualNotify,&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
-        // Known state-change hints, not a substitute for the bounded fallback poll.
-        notify_register_dispatch("com.apple.springboard.lockstate",&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
-        [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INInstallManualCC();}];
+        notify_register_dispatch(INCustomCPUNotification,&token,dispatch_get_main_queue(),^(__unused int t){inPrefsInvalid=YES;INQueueEvaluation();});
+        notify_register_dispatch(INManualNotify,&token,dispatch_get_main_queue(),^(__unused int t){inPrefsInvalid=YES;INQueueEvaluation();});
+        // Boundary resynchronization; no recurring fallback sampling.
+        notify_register_dispatch("com.apple.springboard.lockstate",&token,dispatch_get_main_queue(),^(__unused int t){inPrefsInvalid=YES;[inCallState refresh];INQueueEvaluation();});
+        // Real original notification emitted by INWriteGlobal, also a native-mode boundary.
+        notify_register_dispatch("com.doimty.insulation-executePuppetEvent",&token,dispatch_get_main_queue(),^(__unused int t){INQueueEvaluation();});
+        [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INInstallManualCC();INInstallSceneEvents();INInstallScreenCoreEvents();}];
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INQueueEvaluation();}];
-        inTimer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
-        // One bounded scene pass every two seconds; no window-tree enumeration.
-        // No verified scene lifecycle callback is available in the supplied headers.
-        dispatch_source_set_timer(inTimer,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),2*NSEC_PER_SEC,100*NSEC_PER_MSEC);
-        dispatch_source_set_event_handler(inTimer,^{if(inCallNeeded)[inCallState refresh]; INQueueEvaluation();});
-        dispatch_resume(inTimer);
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){inPrefsInvalid=YES;[inCallState refresh];INQueueEvaluation();}];
+        INInstallSceneEvents();INInstallScreenCoreEvents();
         INEvaluate();
     });
     });

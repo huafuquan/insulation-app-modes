@@ -11,7 +11,7 @@ mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
 plutil -p "$SDK/SDKSettings.plist"
-for test in policy a36 a36_before a36_store a36_legacy a36_coordinator a36_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
+for test in policy a37 a36_before a36_store a36_legacy a37_coordinator a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
  python3 "tests/test_$test.py"
 done
 # Historical a20 suite superseded by exact a30 production harness.
@@ -34,9 +34,9 @@ if xcrun otool -L "out/dylibs/$name.dylib" | /usr/bin/grep -q Preferences.framew
 xcrun nm -gU "out/dylibs/$name.dylib" > out/logs/exports.txt
 python3 tools/package.py
 # tools/verify.py is historical dual-module evidence; replaced by test_a31.py.
-python3 tools/release36.py
+python3 tools/release37.py
 cp -a delivery out/delivery
 tar -cf out/package-tree-signed.tar stage
 # No generated binaries/cache/staging in source. All tests/history retained.
-tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-appmode36-cloud-source.tar.gz .
+tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-appmode37-cloud-source.tar.gz .
 echo 'CLOUD_COMPILE_COMPLETE; no install or respring performed'

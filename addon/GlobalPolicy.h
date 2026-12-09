@@ -35,7 +35,17 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
  NSString *request=intent ? intent[@"mode"] : prefs[@"homeCPUMode"];
  if (INCustomCPUValidMode(request)) saved=request;
  if (![state[@"defaultMode"] isEqual:saved]) {
-  if (!INCustomCPUUpdate(^(NSMutableDictionary *store){ NSMutableDictionary *next=[store[@"appmode6State"] isKindOfClass:NSDictionary.class]?[store[@"appmode6State"] mutableCopy]:[NSMutableDictionary dictionary];next[@"defaultMode"]=saved;store[@"appmode6State"]=next;})) return NO;
+  __block BOOL stale=NO;
+  if (!INCustomCPUUpdate(^(NSMutableDictionary *store){
+   id liveIntent=INManualSnapshot(store), liveHome=store[@"homeCPUMode"];
+   id home=prefs[@"homeCPUMode"];
+   id liveState=[store[@"appmode6State"] isKindOfClass:NSDictionary.class]?store[@"appmode6State"]:nil;
+   if(!((liveIntent==intent)||[liveIntent isEqual:intent]) ||
+      !((liveHome==home)||[liveHome isEqual:home]) ||
+      !((liveState==state)||[liveState isEqual:state])) {stale=YES;return;}
+   NSMutableDictionary *next=liveState?[liveState mutableCopy]:[NSMutableDictionary dictionary];
+   next[@"defaultMode"]=saved;store[@"appmode6State"]=next;
+  }) || stale) return NO;
  }
  inDefault=saved;inCaptured=YES;return YES;
 }

@@ -37,7 +37,16 @@ int main(){@autoreleasepool{
  reset();p=INStoreRead(dir);assert(INPrepareDefault(p));INSubmitSnapshot(@"fullPower",p);assert(INCustomCPUUpdate(^(NSMutableDictionary *d){d[@"homeCPUMode"]=@"lowPower";}));fire();assert(evaluations==1&&notifications==0);
  // Latest-only pending target and fresh merge keep original switches and unknown data.
  reset();p=INStoreRead(dir);assert(INPrepareDefault(p));INSubmitSnapshot(@"lowPower",p);INSubmitSnapshot(@"fullPower",p);fire();assert(notifications==1);assert([INReadDictionary(INGlobalPath())[@"thermalPowerMode"] isEqual:@"fullPower"]);assert(![INReadDictionary(INGlobalPath())[@"gpu"] boolValue]);
- [fm removeItemAtPath:dir error:NULL];puts("PASS exact coordinator: default/exit/reentry/latest-only; fresh native merge/suspension; ARC manual/default/repeated-revision invalidates delayed automation; no bounce in tested ordering");
+ // Same snapshot/target does not restart the one-shot commit; obsolete work is canceled.
+ reset();p=INStoreRead(dir);assert(INPrepareDefault(p));INSubmitSnapshot(@"lowPower",p);dispatch_block_t old=inCommitTask;unsigned long long gen=inCommitGeneration;
+ for(int i=0;i<1000;i++)INSubmitSnapshot(@"lowPower",p);assert(inCommitTask==old && inCommitGeneration==gen);
+ INSubmitSnapshot(@"fullPower",p);assert(dispatch_block_testcancel(old));old();assert(notifications==0);fire();assert(notifications==1);
+ // A non-manual application-rule change also invalidates a pending decision.
+ reset();p=INStoreRead(dir);assert(INPrepareDefault(p));INSubmitSnapshot(@"fullPower",p);inPrefsInvalid=NO;
+ assert(INCustomCPUUpdate(^(NSMutableDictionary *d){d[@"customCPUModes"]=@{@"a":@"lowPower"};}));fire();assert(evaluations==1 && notifications==0 && inPrefsInvalid);
+ // Disabled path cancels an outstanding task without a write or execution notification.
+ reset();p=INStoreRead(dir);assert(INPrepareDefault(p));INSubmitSnapshot(@"fullPower",p);old=inCommitTask;INCancelPending();assert(dispatch_block_testcancel(old));old();assert(notifications==0 && !inCommitQueued);
+ [fm removeItemAtPath:dir error:NULL];puts("PASS exact a37: 1000 duplicate snapshots coalesce, obsolete/disabled work canceled, full fresh configuration invalidates; exact coordinator: default/exit/reentry/latest-only; fresh native merge/suspension; ARC manual/default/repeated-revision invalidates delayed automation; no bounce in tested ordering");
 }}
 '''
 with tempfile.TemporaryDirectory() as d:

@@ -37,5 +37,5 @@ int main(){@autoreleasepool {
 }}
 '''
 with tempfile.TemporaryDirectory() as d:
- p=Path(d)/'t.mm';p.write_text(head+extra+(R/'addon/CustomCPUPreferences.h').read_text().split('// Explicit interaction only.',1)[1].split('\n',1)[1]+(R/'addon/SettingsLPMSync.h').read_text()+(R/'addon/LPMPolicy.h').read_text()+body)
+ p=Path(d)/'t.mm';p.write_text(head+extra+(R/'addon/LPMManual.h').read_text().split('// Explicit interaction only.',1)[1].split('\n',1)[1]+(R/'addon/SettingsLPMSync.h').read_text()+(R/'addon/LPMPolicy.h').read_text()+body)
  subprocess.run(['xcrun','clang++','-std=c++17','-fobjc-arc','-fblocks','-I'+str(R/'addon'),'-framework','Foundation',str(p),'-o',d+'/run'],check=True);subprocess.run([d+'/run'],check=True)

@@ -5,6 +5,7 @@
 #import <objc/message.h>
 #import <mach-o/dyld.h>
 #import "CustomCPUPreferences.h"
+#import "LPMManual.h"
 #import "ManualIntent.h"
 
 // Private APIs guarded at each call. Preferences symbols resolved dynamically.

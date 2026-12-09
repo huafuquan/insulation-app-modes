@@ -3,8 +3,9 @@
 #import <Network/Network.h>
 #import <objc/message.h>
 #include <string.h>
-static BOOL inWiFiEnabled, inWiFiPending;
-static NSUInteger inWiFiGeneration;
+#include "WiFiState.h"
+static INWiFiState inWiFiState;
+static uint64_t inWiFiSession;
 static nw_path_monitor_t inWiFiMonitor;
 static id inWiFiActive;
 static int (*inDataRead)(void);
@@ -25,27 +26,30 @@ static NSInteger INWiFiSnapshot(void) {
  if(associated && !powered)return -1; // contradictory transition, never infer disconnected
  return associated?1:0;
 }
+static void INWiFiReadback(uint64_t ticket) {
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+  if(!INWiFiStateValid(&inWiFiState,ticket))return;
+  int action=INWiFiStateReadback(&inWiFiState,ticket,(int)INWiFiSnapshot(),inDataRead?inDataRead():-1);
+  if(action==INWiFiVerify)INWiFiReadback(ticket);
+  // Verified/failed deliberately remains internal: no unproven success UI.
+ });
+}
 static void INWiFiEvent(void) {
- if(!inWiFiEnabled || inWiFiPending)return;
- NSInteger first=INWiFiSnapshot();
- if(first<0)return;
- inWiFiPending=YES;NSUInteger generation=inWiFiGeneration;
- // A single cancellable-by-generation settling task, not a timer loop/poll.
+ uint64_t ticket=INWiFiStateEvent(&inWiFiState);if(!ticket)return;
+ // Every event invalidates prior tickets. Only the trailing latest event acts;
+ // bursts are never discarded while a settling/readback task is outstanding.
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,600*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-  if(generation!=inWiFiGeneration)return;
-  inWiFiPending=NO;if(!inWiFiEnabled)return;
-  NSInteger now=INWiFiSnapshot();if(now<0 || now!=first)return;
-  if(!inDataRead || !inDataWrite)return;
-  int current=inDataRead();if(current!=0 && current!=1)return;
-  int wanted=now?0:1;
-  if(current!=wanted)inDataWrite(wanted);
-  // No success UI or cached success: next event always reads real state again.
+  if(!INWiFiStateValid(&inWiFiState,ticket))return;
+  int action=INWiFiStateSettle(&inWiFiState,ticket,(int)INWiFiSnapshot(),inDataRead?inDataRead():-1);
+  if(action==INWiFiWrite && inDataWrite){
+   inDataWrite(inWiFiState.wanted);INWiFiReadback(ticket);
+  }
  });
 }
 static void INWiFiReload(void) {
  BOOL desired=[INCustomCPURead()[@"wifiAutoCellular"] boolValue];
- if(desired==inWiFiEnabled){if(desired)INWiFiEvent();return;}
- inWiFiEnabled=desired;++inWiFiGeneration;inWiFiPending=NO;
+ if(desired==inWiFiState.enabled){if(desired)INWiFiEvent();return;}
+ INWiFiStateEnable(&inWiFiState,desired);++inWiFiSession;
  if(!desired){
   if(inWiFiMonitor){nw_path_monitor_cancel(inWiFiMonitor);inWiFiMonitor=nil;}
   if(inWiFiActive){[NSNotificationCenter.defaultCenter removeObserver:inWiFiActive];inWiFiActive=nil;}
@@ -55,11 +59,12 @@ static void INWiFiReload(void) {
   void *h=dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",RTLD_LAZY);
   if(h){inDataRead=(int(*)(void))dlsym(h,"CTCellularDataPlanGetIsEnabled");inDataWrite=(void(*)(int))dlsym(h,"CTCellularDataPlanSetIsEnabled");}
  }
+ uint64_t session=inWiFiSession;
  inWiFiMonitor=nw_path_monitor_create_with_type(nw_interface_type_wifi);
  nw_path_monitor_set_queue(inWiFiMonitor,dispatch_get_main_queue());
- nw_path_monitor_set_update_handler(inWiFiMonitor,^(__unused nw_path_t path){INWiFiEvent();});
+ nw_path_monitor_set_update_handler(inWiFiMonitor,^(__unused nw_path_t path){if(session==inWiFiSession)INWiFiEvent();});
  nw_path_monitor_start(inWiFiMonitor);
- inWiFiActive=[NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INWiFiEvent();}];
+ inWiFiActive=[NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){if(session==inWiFiSession)INWiFiEvent();}];
  INWiFiEvent();
 }
 void INWiFiCellularStart(void) {

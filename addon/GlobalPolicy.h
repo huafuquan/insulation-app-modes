@@ -85,7 +85,7 @@ static void INSubmitSnapshot(NSString *target, NSDictionary *snapshot) {
  inCommitQueued=YES;
  unsigned long long generation=inCommitGeneration;
  // Latest-only, cancel superseded work and validate even non-manual configuration.
- inCommitTask=dispatch_block_create(0,^{
+ inCommitTask=dispatch_block_create((dispatch_block_flags_t)0,^{
   if(generation!=inCommitGeneration)return;
   inCommitQueued=NO;inCommitTask=nil;NSString *wanted=inPending;
   NSDictionary *fresh=INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);

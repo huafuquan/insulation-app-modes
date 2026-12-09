@@ -30,13 +30,6 @@ static inline BOOL INCustomCPUValidMode(id mode) {
     return [mode isKindOfClass:NSString.class] &&
         [@[@"off", @"lowPower", @"fullPower"] containsObject:mode];
 }
-static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSString *bundleID) {
-    if (![prefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
-        ![prefs[INCustomCPUEnabledKey] boolValue] || !bundleID.length) return nil;
-    id modes = prefs[INCustomCPUModesKey];
-    id mode = [modes isKindOfClass:NSDictionary.class] ? modes[bundleID] : nil;
-    return INCustomCPUValidMode(mode) ? mode : nil;
-}
 // Optional modes: absence means disabled; off remains an explicit valid selection.
 static NSString * const INChargingDefaultKey = @"chargingRestoreDefault";
 static NSString * const INCallModeKey = @"callMode";

@@ -18,7 +18,7 @@ body=r'''
 static void INQueueEvaluation(void){evaluations++;}
 static void reset(){
  INCancelPending();inPrefsInvalid=YES;inPendingSnapshot=nil;
- inDefault=nil;inPending=nil;inLastCommitted=nil;inPendingIntent=nil;inPendingHome=nil;inCommitQueued=NO;inCaptured=NO;inFailures=0;inLastAttempt=0;delayed=nil;evaluations=notifications=0;
+ inDefault=nil;inPending=nil;inCommitQueued=NO;inCaptured=NO;inFailures=0;inLastAttempt=0;delayed=nil;evaluations=notifications=0;
  assert(([@{@"thermalPowerMode":@"off",@"unknown":@7,@"cpu":@YES,@"gpu":@NO} writeToFile:INGlobalPath() atomically:YES]));
  assert(([@{@"insulationHelperStoreProtocol":@31,@"homeCPUMode":@"off",@"appmode6State":@{@"defaultMode":@"off"}} writeToFile:INStorePath(dir) atomically:YES]));
 }

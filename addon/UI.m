@@ -30,7 +30,6 @@ static NSArray *INTitles(void) { return @[@"原生温控", @"低电频率", @"�
 // All three glyphs preserve the original CPU mode icons.
 static NSArray *INGlyphs(void) { return @[@"applelogo", @"leaf.fill", @"bolt.fill"]; }
 static UIFont *INRuleTitleFont(void) { return [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; }
-static UIColor *INRuleTitleColor(void) { return UIColor.labelColor; }
 static UIColor *INOrange(void) { return UIColor.systemOrangeColor; }
 static UIColor *INEntryBackground(void);
 // One click-only strategy. Native CPU has a separate sibling selection surface;
@@ -492,7 +491,7 @@ static char INEntryToggleKey;
         _ruleTitle.titleLabel.adjustsFontSizeToFitWidth = YES;
         _ruleTitle.titleLabel.minimumScaleFactor = 0.65;
         _ruleTitle.titleLabel.numberOfLines = 1;
-        [_ruleTitle setTitleColor:INRuleTitleColor() forState:UIControlStateNormal];
+        [_ruleTitle setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
         [_ruleTitle.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         [_ruleTitle.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
         [_ruleTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -565,28 +564,22 @@ static char INEntryToggleKey;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    if (path.section == 0) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.backgroundColor = INEntryBackground();
-        cell.textLabel.text = @"充电解除所有限制条件"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
-        cell.textLabel.adjustsFontSizeToFitWidth = YES; cell.textLabel.minimumScaleFactor = 0.65; cell.textLabel.numberOfLines = 1;
-        UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INOrange();
-        id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
-        toggle.accessibilityLabel = @"充电解除所有限制条件"; toggle.accessibilityHint = @"接电时系统省电强制关闭；温控保持原充电恢复默认规则";
-        [toggle addTarget:self action:@selector(chargingChanged:) forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = toggle;
-        return cell;
-    }
-    if(path.section==1) {
+    if (path.section < 2) {
+        BOOL charging = path.section == 0;
         NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色",@"连接WiFi自动关闭蜂窝"];
         NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor",@"wifiAutoCellular"];
+        NSString *title=charging ? @"充电解除所有限制条件" : titles[path.row];
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle=UITableViewCellSelectionStyleNone;cell.backgroundColor=INEntryBackground();
-        cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();
+        cell.textLabel.text=title;cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=UIColor.labelColor;
         cell.textLabel.adjustsFontSizeToFitWidth=YES;cell.textLabel.minimumScaleFactor=.65;cell.textLabel.numberOfLines=1;
-        UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=path.row;toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
-        toggle.accessibilityLabel=titles[path.row];[toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
+        UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=path.row;
+        id saved=INCustomCPURead()[charging ? INChargingDefaultKey : keys[path.row]];
+        toggle.on=charging ? [saved respondsToSelector:@selector(boolValue)] && [saved boolValue] : [saved boolValue];
+        toggle.accessibilityLabel=title;
+        if(charging)toggle.accessibilityHint=@"接电时系统省电强制关闭；温控保持原充电恢复默认规则";
+        [toggle addTarget:self action:charging ? @selector(chargingChanged:) : @selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=toggle;return cell;
     }
     NSInteger ruleRow = path.row;
     INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
@@ -766,7 +759,7 @@ static NSArray *INSpecifiers(id self, SEL selector) {
     PSSpecifier *group = [specClass preferenceSpecifierNamed:@"" target:nil set:NULL get:NULL detail:Nil cell:0 edit:Nil];
     if (!group) return original;
     [group setProperty:@"insulation-customcpu-group-appmode11" forKey:@"id"];
-    [group setProperty:@"Insulation Helper 0.1.44" forKey:@"footerText"];
+    [group setProperty:@"Insulation Helper 0.1.43.5" forKey:@"footerText"];
     NSMutableArray *updated = [original mutableCopy];
     [updated insertObjects:@[group, spec] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(modeIndex+1, 2)]];
     // Original specifiers at 0x4000 caches via valueForKey:/setValue:forKey: @"_specifiers".

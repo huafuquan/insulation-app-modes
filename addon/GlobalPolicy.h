@@ -11,9 +11,7 @@ static NSDictionary *INReadDictionary(NSString *path) {
  id d=[NSDictionary dictionaryWithContentsOfFile:path];return [d isKindOfClass:NSDictionary.class]?d:nil;
 }
 static BOOL inPrefsInvalid=YES;
-static NSString *inDefault, *inPending, *inLastCommitted;
-static NSDictionary *inPendingIntent;
-static NSString *inPendingHome;
+static NSString *inDefault, *inPending;
 static BOOL inCommitQueued, inCaptured;
 static NSDictionary *inPendingSnapshot;
 static dispatch_block_t inCommitTask;
@@ -30,17 +28,16 @@ static BOOL INPrepareDefault(NSDictionary *prefs) {
  if(!prefs)return NO;
  NSDictionary *state=[prefs[@"appmode6State"] isKindOfClass:NSDictionary.class]?prefs[@"appmode6State"]:nil;
  NSString *saved=state[@"defaultMode"];
+ NSDictionary *intent=INManualSnapshot(prefs);
 
  
  if (!INCustomCPUValidMode(saved)) {
-  NSDictionary *intent=INManualSnapshot(prefs);
   saved=intent[@"mode"] ?: prefs[@"homeCPUMode"];
  }
  if (!INCustomCPUValidMode(saved)) {
   saved=INReadDictionary(INGlobalPath())[@"thermalPowerMode"];
   if (!INCustomCPUValidMode(saved)) return NO;
  }
- NSDictionary *intent=INManualSnapshot(prefs);
  NSString *request=intent ? intent[@"mode"] : prefs[@"homeCPUMode"];
  if (INCustomCPUValidMode(request)) saved=request;
  if (![state[@"defaultMode"] isEqual:saved]) {
@@ -81,7 +78,6 @@ static void INSubmitSnapshot(NSString *target, NSDictionary *snapshot) {
  if(inCommitQueued && [inPending isEqual:target] && [inPendingSnapshot isEqual:snapshot])return;
  INCancelPending();
  inPending=target;inPendingSnapshot=[snapshot copy];
- inPendingIntent=INManualSnapshot(snapshot);inPendingHome=snapshot[@"homeCPUMode"];
  inCommitQueued=YES;
  unsigned long long generation=inCommitGeneration;
  // Latest-only, cancel superseded work and validate even non-manual configuration.
@@ -90,10 +86,8 @@ static void INSubmitSnapshot(NSString *target, NSDictionary *snapshot) {
   inCommitQueued=NO;inCommitTask=nil;NSString *wanted=inPending;
   NSDictionary *fresh=INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]);
   if(!fresh)return;
-  NSDictionary *intent=INManualSnapshot(fresh);
-  BOOL sameIntent=(intent==inPendingIntent)||[intent isEqual:inPendingIntent];
-  id home=fresh[@"homeCPUMode"];
-  if(![fresh isEqual:inPendingSnapshot] || !sameIntent || !((home==inPendingHome)||[home isEqual:inPendingHome])) {
+  // Whole immutable snapshot includes manual intent and home mode.
+  if(![fresh isEqual:inPendingSnapshot]) {
    inPending=nil;inPrefsInvalid=YES;INQueueEvaluation();return;
   }
   if ([wanted isEqual:inDefault]) { if(!INPrepareDefault(fresh))return; wanted=inDefault; }
@@ -101,9 +95,9 @@ static void INSubmitSnapshot(NSString *target, NSDictionary *snapshot) {
   NSTimeInterval now=NSDate.date.timeIntervalSince1970;
   if (inFailures && now-inLastAttempt<MIN(30.0,(double)(1u<<MIN(inFailures,4u)) ))return;
   NSString *disk=INReadDictionary(INGlobalPath())[@"thermalPowerMode"];
-  if ([disk isEqual:wanted]) {inLastCommitted=wanted;inFailures=0;return;}
+  if ([disk isEqual:wanted]) {inFailures=0;return;}
   inLastAttempt=now;
-  if (INWriteGlobal(wanted)) {inLastCommitted=wanted;inFailures=0;INQueueEvaluation();}
+  if (INWriteGlobal(wanted)) {inFailures=0;INQueueEvaluation();}
   else if(inFailures<8)++inFailures;
   
  });

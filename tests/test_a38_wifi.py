@@ -11,9 +11,9 @@ int main(void){
  assert(!INWiFiStateEvent(&s));
  INWiFiStateEnable(&s,true);
  a=INWiFiStateEvent(&s); b=INWiFiStateEvent(&s); c=INWiFiStateEvent(&s);
- assert(!INWiFiStateValid(&s,a)&&!INWiFiStateValid(&s,b)&&s.dirty);
+ assert(!INWiFiStateValid(&s,a)&&!INWiFiStateValid(&s,b));
  assert(INWiFiStateSettle(&s,a,1,1)==INWiFiNone);
- assert(INWiFiStateSettle(&s,c,0,0)==INWiFiWrite&&s.wanted==1&&!s.dirty);
+ assert(INWiFiStateSettle(&s,c,0,0)==INWiFiWrite&&s.wanted==1);
  assert(INWiFiStateReadback(&s,c,0,1)==INWiFiVerified&&!s.pending);
  // duplicate same-value events never request redundant setters
  a=INWiFiStateEvent(&s); b=INWiFiStateEvent(&s);

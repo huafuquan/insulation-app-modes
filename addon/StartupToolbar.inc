@@ -1,0 +1,107 @@
+- (UIView *)startupHeader {
+    UIView *container = [UIView new];
+    UIStackView *buttons = [UIStackView new]; buttons.axis = UILayoutConstraintAxisHorizontal; buttons.distribution = UIStackViewDistributionFillEqually; buttons.spacing = 8; self.toolbar = buttons;
+    NSArray *titles = @[@"导入", @"导出", @"增加", @"多选"];
+    NSArray *selectors = @[@"importStartup", @"exportActualStartup", @"addStartup", @"toggleStartupSelection"];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem]; [button setTitle:titles[i] forState:UIControlStateNormal];
+        button.tintColor = INOrange();
+        [button setImage:[UIImage systemImageNamed:@[@"square.and.arrow.down", @"square.and.arrow.up", @"plus", @"checkmark.circle"][i]] forState:UIControlStateNormal];
+        button.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+        button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium]; button.titleLabel.adjustsFontSizeToFitWidth = YES; button.titleLabel.minimumScaleFactor = 0.75;
+        [button addTarget:self action:NSSelectorFromString(selectors[i]) forControlEvents:UIControlEventTouchUpInside]; [buttons addArrangedSubview:button];
+    }
+    self.recordSummary = [UILabel new]; self.mountSummary = [UILabel new];
+    for (UILabel *label in @[self.recordSummary, self.mountSummary]) { label.font = [UIFont systemFontOfSize:12]; label.textColor = UIColor.secondaryLabelColor; label.numberOfLines = 0; }
+    self.selectionStatus = [UILabel new]; self.selectionStatus.font = [UIFont systemFontOfSize:12]; self.selectionStatus.numberOfLines = 2; self.selectionStatus.textColor = UIColor.secondaryLabelColor;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[buttons, self.categories, self.subcategories, self.recordSummary, self.mountSummary, self.selectionStatus]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 6; stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:container.topAnchor constant:6], [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-6], [self.categories.heightAnchor constraintEqualToConstant:32], [buttons.heightAnchor constraintEqualToConstant:40], [self.subcategories.heightAnchor constraintEqualToConstant:32]]];
+    [self updateStartupSelection]; return container;
+}
+- (void)addStartup { [self promptStartupLabel:NO]; }
+- (void)updateStartupSelection {
+    if (self.recordsLoaded) {
+        NSUInteger disabled = 0, enabled = 0;
+        for (id key in self.actualRecords) {
+            id value = self.actualRecords[key];
+            if ([key isKindOfClass:NSString.class] && [key length] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) { if ([value boolValue]) disabled++; else enabled++; }
+        }
+        self.recordSummary.text = [NSString stringWithFormat:@"总数量 %lu 个，禁用 %lu 个，启用 %lu 个", (unsigned long)(disabled + enabled), (unsigned long)disabled, (unsigned long)enabled];
+    } else self.recordSummary.text = @"总数量 未读取，禁用 未知，启用 未知";
+    self.mountSummary.text = [NSString stringWithFormat:@"仅修改启动项挂载文件，请挂载后使用（%@）", self.mountEvidence ?: @"挂载状态未知"];
+
+    self.selectionStatus.text = self.selecting ? [NSString stringWithFormat:@"已选 %lu / 当前筛选 %lu 项；确认后保存并回读", (unsigned long)self.selectedLabels.count, (unsigned long)self.filtered.count] : @"编辑确认后直接保存；配置状态不是运行状态";
+    NSArray *titles = self.selecting ? @[@"删除", @"启用", @"禁用", @"取消"] : @[@"导入", @"导出", @"增加", @"多选"];
+    NSArray *selectors = self.selecting ? @[@"batchDeleteStartup", @"batchEnableStartup", @"batchDisableStartup", @"cancelStartupSelection"] : @[@"importStartup", @"exportActualStartup", @"addStartup", @"toggleStartupSelection"];
+    BOOL modeChanged = self.toolbarSelecting != self.selecting;
+    for (NSUInteger i = 0; i < self.toolbar.arrangedSubviews.count; i++) {
+        UIButton *button = self.toolbar.arrangedSubviews[i];
+        if (modeChanged) { [button removeTarget:self action:NULL forControlEvents:UIControlEventTouchUpInside];
+        [button setTitle:titles[i] forState:UIControlStateNormal]; [button addTarget:self action:NSSelectorFromString(selectors[i]) forControlEvents:UIControlEventTouchUpInside];
+        [button setImage:[UIImage systemImageNamed:(self.selecting ? @[@"trash", @"checkmark.circle", @"nosign", @"xmark.circle"] : @[@"square.and.arrow.down", @"square.and.arrow.up", @"plus", @"checkmark.circle"])[i]] forState:UIControlStateNormal]; }
+        button.enabled = !self.selecting || i == 3 || self.selectedLabels.count > 0;
+    }
+    self.toolbarSelecting = self.selecting;
+}
+- (void)toggleStartupSelection {
+    if (self.categories.selectedSegmentIndex != 0) { [self startupNotice:@"当前运行分类尚未接入，不能选择或伪造运行列表。"]; return; }
+    self.selecting = !self.selecting; [self.selectedLabels removeAllObjects]; [self updateStartupSelection]; [self.tableView reloadData];
+}
+- (void)cancelStartupSelection { self.selecting = NO; [self.selectedLabels removeAllObjects]; [self updateStartupSelection]; [self.tableView reloadData]; }
+- (void)selectAllStartup { if (!self.selecting) return; [self.selectedLabels addObjectsFromArray:self.filtered]; [self updateStartupSelection]; [self.tableView reloadData]; }
+- (void)batchDeleteStartup { [self batchStartupAction:0]; }
+- (void)batchEnableStartup { [self batchStartupAction:1]; }
+- (void)batchDisableStartup { [self batchStartupAction:2]; }
+- (void)batchStartupAction:(NSUInteger)index {
+    if (!self.selecting || !self.selectedLabels.count) return;
+    NSArray *keys = self.selectedLabels.allObjects;
+    NSString *title = @[@"删除", @"启用", @"禁用"][index];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:[title stringByAppendingString:@"所选？"] message:[NSString stringWithFormat:@"%lu 项。删除移除键，启用设 false，禁用设 true。确认后保存回读；配置保存不等于立即生效。", (unsigned long)keys.count] preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"确认保存" style:index == 0 ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        if (![self beginStartupSnapshot] || ![self startupSnapshotUnchanged]) return;
+        NSMutableDictionary *updates = [NSMutableDictionary dictionary];
+        if (index != 0) for (NSString *key in keys) updates[key] = @(index == 2);
+        if (![self saveStartupChanges:updates removals:index == 0 ? keys : @[]]) return;
+        [self cancelStartupSelection]; [self startupNotice:@"批量操作已保存并回读。"];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil];
+}
+- (void)importStartup {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport]; picker.delegate = self; picker.allowsMultipleSelection = NO; [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)exportActualStartup { [self shareActualStartup]; }
+- (void)shareActualStartup {
+    NSString *message = nil; NSString *path = INStartupDisabledPath(&message);
+    NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
+    if (!data || data.length > 8 * 1024 * 1024) { [self startupNotice:message ?: @"目标不可读或超过限制，未导出。"]; return; }
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:NULL];
+    NSURL *url = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"disabled.plist"]];
+    if (![data writeToURL:url options:NSDataWritingAtomic error:NULL] || ![[NSData dataWithContentsOfURL:url] isEqual:data]) { [self startupNotice:@"导出回读验证失败。"]; return; }
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[url, @"实际读取的 disabled.plist 完整原始内容；包含全部 true/false 及非目标键，不受列表筛选影响，不是待保存草稿。"] applicationActivities:nil];
+    share.popoverPresentationController.sourceView = self.view; share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), 100, 1, 1); [self presentViewController:share animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject; if (!url) return;
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSNumber *size = nil; [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    NSData *data = size && size.unsignedLongLongValue <= 8 * 1024 * 1024 ? [NSData dataWithContentsOfURL:url] : nil;
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    NSString *message = nil; NSUInteger count = 0;
+    if (!INStartupParse(data, &message, &count)) { [self startupNotice:message ?: @"导入格式错误。"]; return; }
+    NSDictionary *incoming = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+    if (![self beginStartupSnapshot] || ![self startupSnapshotUnchanged]) return;
+    NSDictionary *before = [self.editSnapshot copy]; NSMutableArray *diff = [NSMutableArray array];
+    for (NSString *key in [incoming.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if (![incoming[key] isEqual:before[key]]) [diff addObject:[NSString stringWithFormat:@"%@：%@ → %@", key, before[key] ?: @"不存在", incoming[key]]];
+    }
+    NSString *preview = [NSString stringWithFormat:@"%lu 项新增/变更；未列出的原键全部保留，不删除。\n%@%@\n确认后合并写入目标并回读。", (unsigned long)diff.count, [[diff subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)50, diff.count))] componentsJoinedByString:@"\n"], diff.count > 50 ? @"\n…仅预览前50项" : @""];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"导入差异预览" message:preview preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"确认合并保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        if (![self startupSnapshotUnchanged]) return;
+        if (![self.editSnapshot isEqual:before]) { [self startupNotice:@"编辑快照已变更，请重新导入核对差异。"]; return; }
+        if (![self saveStartupChanges:incoming removals:@[]]) return; [self updateStartupSelection]; [self startupNotice:@"已合并保存并回读。"];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil];
+}

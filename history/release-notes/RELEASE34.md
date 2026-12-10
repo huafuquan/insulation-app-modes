@@ -1,0 +1,16 @@
+# a34 — Settings explicit LPM interaction binding
+
+## Scope and evidence
+One approved USB Frida attach to existing Preferences PID 13461 completed; script unloaded and session detached. No switch operation, interception, method replacement, configuration write, navigation, spawn, forced module loading or restart was performed during evidence acquisition.
+BatteryUIController was already loaded from /System/Library/PreferenceBundles/BatteryUsageUI.bundle/BatteryUsageUI. Its existing cached PSSpecifier had target BatteryUIController, setter setBatterySaverMode:withSpecifier:, getter getBatterySaverMode:. Runtime setter encoding: v32@0:8@16@24; IMP stripped before local code copying: image offset 0x22338. Getter encoding @24@0:8@16, offset 0x22408. Notification handler _lowPowerModeChangedNotification: is a distinct method at 0x1fafc and is NOT hooked.
+PSSpecifier cached fields: target @ offset 8; getter : offset 16; setter : offset 24. Production resolves these by runtime ivar metadata, not fixed offsets. Relevant method bytes were copied to Mac for local static disassembly. Setter body consumes an object value, normalizes a boolean (cmp/cset) and invokes its backend; external call stubs were not all symbol-resolved, so no backend source string is asserted. Cached switch binding is the evidence for this interaction entry, not a guessed source string or state transition.
+Evidence is Settings-only. Control Center is not covered.
+
+## Minimal implementation
+Only new addon/SettingsLPMSync.h plus startup binding in UI.m. Existing two title replacements retained. Every other a33 addon file, including LPMPolicy.h, UnifiedStore.h, Observer.mm and profiled behavior, is byte-identical. Old ON-only LPMSync.h and attribution windows removed.
+Only the bound Settings setter with valid NSNumber, matching target, matching setter/getter writes the existing lpmAlways via INCustomCPUUpdate. Original system setter always forwards unchanged first. Same shared directory-locked merge and existing notification as Helper UI. No new key/UI/helper change. If save fails it logs failure and makes no delayed retry, preventing stale actions from overwriting later user intent.
+Original a33 charging/Full priority, unplug restoration, lock/low OR, failure backoff and independent rules are unchanged. System notifications, automatic 80/81 OFF and plugin setters never enter this Settings binding and cannot clear/set lpmAlways.
+
+## Verification
+Mac exact production binding + exact a33 policy functions: ON/OFF, invalid specifier, repeated actions, failed transaction, unknown-key preservation, charging/Full/unplug, simulated automatic OFF, lock/low OR, concurrent real directory transactions PASS. a33 native/entry/LPM and policy tests PASS. a34 frozen byte audit PASS. These are native harness tests, not installed-device acceptance tests.
+Compiled arm64e on real Mac with Xcode Apple clang, deployment target iOS14, SDK iPhoneOS27.0; stripped and strict ad-hoc signed. SDK version is reported explicitly rather than claiming the historical 16.4 SDK. USTAR/ar package audits and Linux extraction are separate release gates. No installation performed; actual installed a34 behavior remains untested. Historical discovery retains obsolete visual/version assertions and is not a passing full suite.

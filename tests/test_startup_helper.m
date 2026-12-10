@@ -2,6 +2,13 @@
 #import "../addon/StartupHelper.m"
 #include <assert.h>
 int main(void) { @autoreleasepool {
+    assert([INHelperRootForExecutable(@"/usr/libexec/insulation-startup-save") isEqual:@"/"]);
+    NSString *randomRoot=@"/private/var/containers/Bundle/Application/.jbroot-EA3988159497703D";
+    assert([INHelperRootForExecutable([randomRoot stringByAppendingPathComponent:@"usr/libexec/insulation-startup-save"]) isEqual:randomRoot]);
+    assert(INHelperRootForExecutable(@"/tmp/usr/libexec/insulation-startup-save")==nil);
+    assert(INHelperRootForExecutable(@"/usr/libexec/different-tool")==nil);
+    assert([INHelperTarget(@"/") isEqual:@"/mnt/var/db/com.apple.xpc.launchd/disabled.plist"]);
+    puts("PASS production helper root: bootstrap namespace, randomized root, invalid path rejection, fixed source target");
     NSData *expected=[NSPropertyListSerialization dataWithPropertyList:@{@"com.test":@YES,@"preserve":@"opaque"} format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     NSDictionary *base=@{@"expected":expected,@"updates":@{},@"removals":@[],@"device":@0,@"inode":@0};
     NSMutableDictionary *r=[base mutableCopy];

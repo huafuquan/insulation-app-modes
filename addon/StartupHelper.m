@@ -7,10 +7,8 @@
 
 // One-shot stdin/stdout protocol, no command/path arguments, no network listener.
 // Resolve the installation's current randomized root from our own executable.
-static NSString *INHelperRoot(void) {
-    char raw[PATH_MAX], resolved[PATH_MAX]; uint32_t size = sizeof(raw);
-    if (_NSGetExecutablePath(raw, &size) || !realpath(raw, resolved)) return nil;
-    NSString *executable = @(resolved), *suffix = @"/usr/libexec/insulation-startup-save";
+static NSString *INHelperRootForExecutable(NSString *executable) {
+    NSString *suffix = @"/usr/libexec/insulation-startup-save";
     if (![executable hasSuffix:suffix]) return nil;
     NSString *root = [executable substringToIndex:executable.length-suffix.length];
     // RootHide bootstrap tools can resolve their installed path as /usr/libexec/...
@@ -18,6 +16,11 @@ static NSString *INHelperRoot(void) {
     if (root.length == 0) return @"/";
     if (![root.lastPathComponent hasPrefix:@".jbroot-"] || root.lastPathComponent.length != 24) return nil;
     return root;
+}
+static NSString *INHelperRoot(void) {
+    char raw[PATH_MAX], resolved[PATH_MAX]; uint32_t size = sizeof(raw);
+    if (_NSGetExecutablePath(raw, &size) || !realpath(raw, resolved)) return nil;
+    return INHelperRootForExecutable(@(resolved));
 }
 static NSString *INHelperTarget(NSString *root) {
     return [root stringByAppendingPathComponent:@"mnt/var/db/com.apple.xpc.launchd/disabled.plist"];

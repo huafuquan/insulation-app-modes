@@ -106,13 +106,19 @@ int main(int argc, char **argv) { @autoreleasepool {
     // Darwin has no portable clearenv; replace the process environment with a fixed empty vector.
     extern char **environ; static char *emptyEnvironment[] = {NULL}; environ = emptyEnvironment;
     setenv("HOME", "/var/root", 1);
-    NSString *root = INHelperRoot(); if (!root) return 78;
-    if(diagnostic) { NSString *text=INHelperDiagnose(root,initial)[@"message"]; fputs(text.UTF8String,stdout); return 0; }
+    NSString *root = INHelperRoot();
+    NSString *rootFailure=nil;
+    if(!root) {
+        char raw[PATH_MAX], actual[PATH_MAX]; uint32_t size=sizeof(raw); int rc=_NSGetExecutablePath(raw,&size); errno=0;
+        char *resolved=rc ? NULL : realpath(raw,actual); int e=errno;
+        rootFailure=[NSString stringWithFormat:@"Insulation startup4 diagnostic root resolution failed\nentry %@\ncurrent %@\nexecutable rc=%d raw=%s resolved=%s errno=%d (%s)\nFixed target was not opened.\n",initial,INHelperIdentity(),rc,rc ? "unavailable" : raw,resolved ? actual : "unavailable",e,strerror(e)];
+    }
+    if(diagnostic) { NSString *text=root ? INHelperDiagnose(root,initial)[@"message"] : rootFailure; fputs(text.UTF8String,stdout); return root ? 0 : 78; }
     NSMutableData *input = [NSMutableData data]; uint8_t buffer[8192]; ssize_t n;
     while ((n=read(STDIN_FILENO,buffer,sizeof(buffer)))>0) { if(input.length+(NSUInteger)n>12*1024*1024) return 65; [input appendBytes:buffer length:(NSUInteger)n]; }
     if(n<0) return 74;
     id request = [NSPropertyListSerialization propertyListWithData:input options:0 format:NULL error:NULL];
-    NSDictionary *response = [request isKindOfClass:NSDictionary.class] && [request isEqual:@{@"operation":@"diagnose"}] ? INHelperDiagnose(root,initial) : INHelperHandle(request,root);
+    NSDictionary *response = !root ? @{@"ok":@NO,@"message":rootFailure} : ([request isKindOfClass:NSDictionary.class] && [request isEqual:@{@"operation":@"diagnose"}] ? INHelperDiagnose(root,initial) : INHelperHandle(request,root));
     NSData *output = [NSPropertyListSerialization dataWithPropertyList:response format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     const uint8_t *bytes=output.bytes; NSUInteger offset=0;
     while(offset<output.length) { n=write(STDOUT_FILENO,bytes+offset,output.length-offset); if(n<=0) return 74; offset+=(NSUInteger)n; }

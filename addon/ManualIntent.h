@@ -2,9 +2,6 @@
 #import <Foundation/Foundation.h>
 #import "UnifiedStore.h"
 #import <notify.h>
-#include <sys/file.h>
-#include <fcntl.h>
-#include <unistd.h>
 // Durable configuration, not runtime telemetry. Only explicit manual entry points write.
 static const char *INManualNotify = "com.doimty.insulation.manual-intent.v1";
 static inline NSDictionary *INManualSnapshot(NSDictionary *snapshot) {

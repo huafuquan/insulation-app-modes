@@ -30,7 +30,6 @@ static NSArray *INTitles(void) { return @[@"原生温控", @"低电频率", @"�
 // All three glyphs preserve the original CPU mode icons.
 static NSArray *INGlyphs(void) { return @[@"applelogo", @"leaf.fill", @"bolt.fill"]; }
 static UIFont *INRuleTitleFont(void) { return [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; }
-static UIColor *INRuleTitleColor(void) { return UIColor.labelColor; }
 static UIColor *INOrange(void) { return UIColor.systemOrangeColor; }
 static UIColor *INEntryBackground(void);
 // One click-only strategy. Native CPU has a separate sibling selection surface;
@@ -492,7 +491,7 @@ static char INEntryToggleKey;
         _ruleTitle.titleLabel.adjustsFontSizeToFitWidth = YES;
         _ruleTitle.titleLabel.minimumScaleFactor = 0.65;
         _ruleTitle.titleLabel.numberOfLines = 1;
-        [_ruleTitle setTitleColor:INRuleTitleColor() forState:UIControlStateNormal];
+        [_ruleTitle setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
         [_ruleTitle.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         [_ruleTitle.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
         [_ruleTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -565,28 +564,22 @@ static char INEntryToggleKey;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    if (path.section == 0) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.backgroundColor = INEntryBackground();
-        cell.textLabel.text = @"充电解除所有限制条件"; cell.textLabel.font = INRuleTitleFont(); cell.textLabel.textColor = INRuleTitleColor();
-        cell.textLabel.adjustsFontSizeToFitWidth = YES; cell.textLabel.minimumScaleFactor = 0.65; cell.textLabel.numberOfLines = 1;
-        UISwitch *toggle = [UISwitch new]; toggle.onTintColor = INOrange();
-        id saved = INCustomCPURead()[INChargingDefaultKey]; toggle.on = [saved respondsToSelector:@selector(boolValue)] && [saved boolValue];
-        toggle.accessibilityLabel = @"充电解除所有限制条件"; toggle.accessibilityHint = @"接电时系统省电强制关闭；温控保持原充电恢复默认规则";
-        [toggle addTarget:self action:@selector(chargingChanged:) forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = toggle;
-        return cell;
-    }
-    if(path.section==1) {
+    if (path.section < 2) {
+        BOOL charging = path.section == 0;
         NSArray *titles=@[@"始终开启系统省电模式",@"锁屏自动开启省电模式",@"低频自动开启省电模式",@"解除省电模式帧率限制",@"解除省电模式锁屏限制",@"隐藏省电模式电池颜色",@"连接WiFi自动关闭蜂窝"];
         NSArray *keys=@[@"lpmAlways",@"lpmLock",@"lpmLowMode",@"lpmRefresh",@"lpmAutoLock",@"lpmColor",@"wifiAutoCellular"];
+        NSString *title=charging ? @"充电解除所有限制条件" : titles[path.row];
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle=UITableViewCellSelectionStyleNone;cell.backgroundColor=INEntryBackground();
-        cell.textLabel.text=titles[path.row];cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=INRuleTitleColor();
+        cell.textLabel.text=title;cell.textLabel.font=INRuleTitleFont();cell.textLabel.textColor=UIColor.labelColor;
         cell.textLabel.adjustsFontSizeToFitWidth=YES;cell.textLabel.minimumScaleFactor=.65;cell.textLabel.numberOfLines=1;
-        UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=path.row;toggle.on=[INCustomCPURead()[keys[path.row]] boolValue];
-        toggle.accessibilityLabel=titles[path.row];[toggle addTarget:self action:@selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;
+        UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=path.row;
+        id saved=INCustomCPURead()[charging ? INChargingDefaultKey : keys[path.row]];
+        toggle.on=charging ? [saved respondsToSelector:@selector(boolValue)] && [saved boolValue] : [saved boolValue];
+        toggle.accessibilityLabel=title;
+        if(charging)toggle.accessibilityHint=@"接电时系统省电强制关闭；温控保持原充电恢复默认规则";
+        [toggle addTarget:self action:charging ? @selector(chargingChanged:) : @selector(lpmChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=toggle;return cell;
     }
     NSInteger ruleRow = path.row;
     INCPURuleCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INCPURule" forIndexPath:path];
@@ -615,6 +608,9 @@ static char INEntryToggleKey;
 }
 @end
 
+#include "StartupUI.inc"
+#include "RuleTabs.inc"
+
 @implementation INCPUEntryCell
 - (UISwitch *)toggle { return objc_getAssociatedObject(self, &INEntryToggleKey); }
 - (void)setToggle:(UISwitch *)toggle { objc_setAssociatedObject(self, &INEntryToggleKey, toggle, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
@@ -631,7 +627,12 @@ static char INEntryToggleKey;
     [batteryButton setTitle:@"按电量" forState:UIControlStateNormal];
     [batteryButton addTarget:self action:@selector(openBattery) forControlEvents:UIControlEventTouchUpInside];
     [batteryButton.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
-    for (UIButton *entry in @[openButton, batteryButton]) {
+    UIButton *startupButton = [INEntryButton buttonWithType:UIButtonTypeSystem];
+    startupButton.tintColor = INEntryColor(); startupButton.titleLabel.font = openButton.titleLabel.font;
+    [startupButton setTitle:@"启动项" forState:UIControlStateNormal];
+    [startupButton addTarget:self action:@selector(openStartup) forControlEvents:UIControlEventTouchUpInside];
+    [startupButton.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+    for (UIButton *entry in @[openButton, batteryButton, startupButton]) {
         entry.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
         entry.contentEdgeInsets = UIEdgeInsetsZero;
         entry.titleEdgeInsets = UIEdgeInsetsZero;
@@ -640,12 +641,14 @@ static char INEntryToggleKey;
         entry.titleLabel.numberOfLines = 1;
         [entry setTitleColor:INEntryColor() forState:UIControlStateNormal];
         UIImage *image = entry == openButton ? [UIImage systemImageNamed:@"square.stack.3d.up.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold]] : INBatteryEntryImage();
+        if (entry == startupButton) image = [UIImage systemImageNamed:@"power" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold]];
+        entry.titleLabel.adjustsFontSizeToFitWidth = YES; entry.titleLabel.minimumScaleFactor = 0.8;
         // Application glyph stays on its a20 path; battery never uses height matching.
         [entry setImage:entry == openButton ? INEntryCalibratedGlyph(image) : image forState:UIControlStateNormal];
     }
     openButton.titleLabel.adjustsFontSizeToFitWidth = YES; batteryButton.titleLabel.adjustsFontSizeToFitWidth = YES;
     openButton.titleLabel.minimumScaleFactor = 0.8; batteryButton.titleLabel.minimumScaleFactor = 0.8;
-    UIStackView *entries = [[UIStackView alloc] initWithArrangedSubviews:@[openButton, batteryButton]]; entries.spacing = 8; entries.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *entries = [[UIStackView alloc] initWithArrangedSubviews:@[openButton, batteryButton, startupButton]]; entries.spacing = 8; entries.distribution = UIStackViewDistributionFillEqually;
     // Symmetric 6pt inset narrows each rounded surface by 6pt, not the title.
     entries.layoutMargins = UIEdgeInsetsMake(0, 6, 0, 6);
     entries.layoutMarginsRelativeArrangement = YES;
@@ -664,14 +667,17 @@ static char INEntryToggleKey;
     BOOL value = sender.on;
     if (!INCustomCPUUpdate(^(NSMutableDictionary *prefs) { prefs[INCustomCPUEnabledKey] = @(value); })) { sender.on = !value; INError([self owner]); }
 }
+- (void)openStartup {
+    UIViewController *owner = [self owner];
+    if (owner.navigationController) [owner.navigationController pushViewController:[[INRuleTabsController alloc] initWithCategory:2] animated:YES];
+}
 - (void)openBattery {
     UIViewController *owner = [self owner];
-    if (owner.navigationController) [owner.navigationController pushViewController:[INCPUBatteryController new] animated:YES];
+    if (owner.navigationController) [owner.navigationController pushViewController:[[INRuleTabsController alloc] initWithCategory:1] animated:YES];
 }
 - (void)openApps {
-    UIViewController *owner = [self owner]; if (!owner) return;
-    INCPUAppsController *apps = [INCPUAppsController new];
-    if (owner.navigationController) [owner.navigationController pushViewController:apps animated:YES];
+    UIViewController *owner = [self owner];
+    if (owner.navigationController) [owner.navigationController pushViewController:[[INRuleTabsController alloc] initWithCategory:0] animated:YES];
 }
 @end
 static Class INEntryCardClass;
@@ -879,15 +885,14 @@ static void INImageAdded(__unused const struct mach_header *header, __unused int
 void INCustomCPUUIStart(void) {
     static dispatch_once_t once;dispatch_once(&once,^{
     // Independent of Insulation UI installation: BatteryUsageUI loads later.
-    static id lpmBundleObserver;
-    lpmBundleObserver=[NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INSettingsLPMInstall();}];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){INSettingsLPMInstall();}];
     dispatch_async(dispatch_get_main_queue(), ^{INSettingsLPMInstall();});
     // dyld's add-image callback precedes Objective-C class registration, while
     // its queued retry may run only AFTER the first controller cached specifiers.
     // NSBundleDidLoadNotification is outside the dyld lock, after registration,
     // and is posted synchronously before the preference bundle loader returns.
-    static __attribute__((unused)) id bundleObserver;
-    bundleObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+    // Notification center owns these process-lifetime block observer tokens.
+    [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
         if (NSThread.isMainThread && InsulationInstallCustomCPUUI())
             __atomic_store_n(&INInstallComplete, 1, __ATOMIC_RELEASE);
         else INScheduleInstall();

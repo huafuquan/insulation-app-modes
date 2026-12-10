@@ -50,7 +50,6 @@ static void INWiFiEvent(void) {
 // Candidate selectors evidenced in real runtime headers; target availability and
 // complete no-argument void ABI are checked at runtime. Never infer a notification.
 static void (*inWiFiLinkOriginal)(id,SEL), (*inWiFiPowerOriginal)(id,SEL);
-static BOOL inWiFiHooksInstalled;
 static void INWiFiDeliver(void) {
  // Always enqueue after original cache update; capture session before queueing.
  uint64_t session=__atomic_load_n(&inWiFiSession,__ATOMIC_ACQUIRE);
@@ -70,11 +69,10 @@ static BOOL INWiFiHook(Class c,const char *name,IMP replacement,void (**original
  class_replaceMethod(c,sel,replacement,method_getTypeEncoding(m));return YES;
 }
 static void INWiFiInstallHooks(void) {
- if(inWiFiHooksInstalled)return;
+ if(inWiFiLinkOriginal && inWiFiPowerOriginal)return;
  Class c=NSClassFromString(@"SBWiFiManager");if(!c)return;
  if(!inWiFiLinkOriginal)INWiFiHook(c,"_linkDidChange",(IMP)INWiFiLink,&inWiFiLinkOriginal);
  if(!inWiFiPowerOriginal)INWiFiHook(c,"_powerStateDidChange",(IMP)INWiFiPower,&inWiFiPowerOriginal);
- inWiFiHooksInstalled=inWiFiLinkOriginal && inWiFiPowerOriginal;
 }
 static void INWiFiReload(void) {
  INWiFiInstallHooks();

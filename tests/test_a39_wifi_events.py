@@ -29,7 +29,7 @@ body=r'''int main(){@autoreleasepool{tasks=[NSMutableArray new];
  assert(!INWiFiHook(SBWiFiManager.class,"wrong",(IMP)INWiFiLink,&bad));
  assert(!INWiFiHook(SBWiFiManager.class,"absent",(IMP)INWiFiLink,&bad));
  IMP base=class_getMethodImplementation(WiFiBase.class,@selector(_linkDidChange));
- INWiFiInstallHooks();assert(inWiFiHooksInstalled);IMP installed=class_getMethodImplementation(SBWiFiManager.class,@selector(_linkDidChange));
+ INWiFiInstallHooks();assert(inWiFiLinkOriginal && inWiFiPowerOriginal);IMP installed=class_getMethodImplementation(SBWiFiManager.class,@selector(_linkDidChange));
  INWiFiInstallHooks();assert(installed==class_getMethodImplementation(SBWiFiManager.class,@selector(_linkDidChange)));
  assert(base==class_getMethodImplementation(WiFiBase.class,@selector(_linkDidChange)));
  SBWiFiManager *m=[SBWiFiManager new];INWiFiStateEnable(&inWiFiState,true);

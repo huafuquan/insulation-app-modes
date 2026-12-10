@@ -1,6 +1,6 @@
 from pathlib import Path
 import subprocess,tarfile,hashlib,json,os
-A=Path(__file__).resolve().parents[1];H=Path(os.environ.get('HELPER_SOURCE','/Users/hua/ScreenCoreHelper-builds/drawer79'));D=A/'delivery';D.mkdir(exist_ok=True)
+A=Path(__file__).resolve().parents[1];H=Path(os.environ.get('HELPER_SOURCE','/Users/builder/ScreenCoreHelper-builds/drawer79'));D=A/'delivery';D.mkdir(exist_ok=True)
 def run(c):return subprocess.check_output(c,stderr=subprocess.STDOUT).decode()
 # Native ar tar package generation on actual Darwin, no Linux substitute.
 for k in ['control','data']:

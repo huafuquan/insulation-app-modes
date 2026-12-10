@@ -30,13 +30,6 @@ static inline BOOL INCustomCPUValidMode(id mode) {
     return [mode isKindOfClass:NSString.class] &&
         [@[@"off", @"lowPower", @"fullPower"] containsObject:mode];
 }
-static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSString *bundleID) {
-    if (![prefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
-        ![prefs[INCustomCPUEnabledKey] boolValue] || !bundleID.length) return nil;
-    id modes = prefs[INCustomCPUModesKey];
-    id mode = [modes isKindOfClass:NSDictionary.class] ? modes[bundleID] : nil;
-    return INCustomCPUValidMode(mode) ? mode : nil;
-}
 // Optional modes: absence means disabled; off remains an explicit valid selection.
 static NSString * const INChargingDefaultKey = @"chargingRestoreDefault";
 static NSString * const INCallModeKey = @"callMode";
@@ -50,9 +43,6 @@ static inline NSInteger INRuleThreshold(NSDictionary *prefs, NSString *key) {
     if (![n isKindOfClass:NSNumber.class]) return 0;
     double d = [n doubleValue];
     return isfinite(d) && d >= 0 && d <= 100 && floor(d) == d ? (NSInteger)d : 0;
-}
-static inline NSInteger INBatteryThreshold(NSDictionary *prefs) {
-    return INRuleThreshold(prefs, INBatteryThresholdKey);
 }
 // Policy branch only. Never changes or masks the user's master switch.
 static inline BOOL INChargingRestoresDefault(NSDictionary *prefs, UIDeviceBatteryState state) {
@@ -72,10 +62,10 @@ static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL co
     NSInteger low = INRuleThreshold(prefs, INLowBatteryThresholdKey);
     id lowMode = prefs[INLowBatteryModeKey];
     if (low > 0 && !skipLow && known && level < (float)low / 100.0f && INCustomCPUValidMode(lowMode)) return lowMode;
-    NSInteger threshold = INBatteryThreshold(prefs);
+    NSInteger threshold = INRuleThreshold(prefs, INBatteryThresholdKey);
     id mode = prefs[INBatteryModeKey];
     // Strict high interval in UIDevice's float domain; equality falls through.
-    BOOL meets = isfinite(level) && level >= 0 && level <= 1 && level > (float)threshold / 100.0f;
+    BOOL meets = known && level > (float)threshold / 100.0f;
     if (threshold > 0 && !skipHigh && meets && INCustomCPUValidMode(mode)) return mode;
     return nil;
 }

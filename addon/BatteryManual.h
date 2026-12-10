@@ -35,7 +35,7 @@ static void INBatteryUpdate(NSDictionary *prefs, float level) {
  INBatteryCycle next=inBatteryCycle;
  if (![lowMode isEqual:inBatteryLowMode])next.low=false;
  if (![highMode isEqual:inBatteryHighMode])next.high=false;
- INBatteryCycleStep(&next,[prefs[INCustomCPUEnabledKey] boolValue],lowMode.length>0,(int)INRuleThreshold(prefs,INLowBatteryThresholdKey),highMode.length>0,(int)INBatteryThreshold(prefs),level,manual);
+ INBatteryCycleStep(&next,[prefs[INCustomCPUEnabledKey] boolValue],lowMode.length>0,(int)INRuleThreshold(prefs,INLowBatteryThresholdKey),highMode.length>0,(int)INRuleThreshold(prefs, INBatteryThresholdKey),level,manual);
  NSString *seen=revision ?: inBatteryRevision;
  BOOL changed=next.low!=inBatteryCycle.low || next.high!=inBatteryCycle.high || next.lowThreshold!=inBatteryCycle.lowThreshold || next.highThreshold!=inBatteryCycle.highThreshold || ![seen isEqual:inBatteryRevision] || ![lowMode isEqual:inBatteryLowMode] || ![highMode isEqual:inBatteryHighMode];
  // Failed persistence never consumes the revision: next evaluation retries it.

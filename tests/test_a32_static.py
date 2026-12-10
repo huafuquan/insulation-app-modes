@@ -17,5 +17,5 @@ for file in (R/'addon').iterdir():
 assert e.index('backboardd')<e.index('NSBundle.mainBundle')
 for gate in ['iPhone15,3','20C65','0xe0,0xe4,0x7b,0x5d','0x27a290','v24@0:8@16','B16@0:8','pthread_setspecific','scope.previous','self==LPMProcessInfo']:assert gate in f
 assert 'hua.insulationhelper.plist' in f and 'customcpu.plist' not in f
-assert (R/'addon/UnifiedStore.h').read_bytes()==Path('/Users/hua/Insulation-builds/appmode31/addon/UnifiedStore.h').read_bytes() if Path('/Users/hua/Insulation-builds/appmode31').exists() else True
+assert (R/'addon/UnifiedStore.h').read_bytes()==Path('/Users/builder/Insulation-builds/appmode31/addon/UnifiedStore.h').read_bytes() if Path('/Users/builder/Insulation-builds/appmode31').exists() else True
 print('PASS exact 3 sections/1+5+4 rows, requested labels/order; one constructor, backboardd-first routing; no lockscreen-time hooks; single configuration; scoped frame ABI/model/build/UUID/TLS gates; no paired version dependency')

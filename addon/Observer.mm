@@ -220,7 +220,8 @@ static void INEvaluate(void) {
             if (!bundle) { incomplete=YES; return; }
             if ([bundle isEqual:@"com.apple.springboard"] || [seen containsObject:bundle]) return;
             [seen addObject:bundle];
-            NSString *override=INCustomCPUEffectiveOverride(inPrefs,bundle);
+            // Admission above already proves enabled, dictionary modes and bundle.
+            NSString *override=INCustomCPUValidMode(modes[bundle]) ? modes[bundle] : nil;
             if (override) custom=YES;
             NSString *effective=override ?: inGlobal;
             if (!effective) { incomplete=YES; return; }

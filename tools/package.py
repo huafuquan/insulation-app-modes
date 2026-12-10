@@ -12,7 +12,7 @@ for name,filt in filters.items():
 control=stage/'DEBIAN'; control.mkdir()
 (control/'control').write_text('''Package: hua.insulationhelper
 Name: Insulation Helper
-Version: 0.1.43.5+appmode39
+Version: 0.1.43.6
 Architecture: iphoneos-arm64e
 Maintainer: hua
 Author: hua

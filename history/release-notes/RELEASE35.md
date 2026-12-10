@@ -12,7 +12,7 @@
 
 ## ABI/构建
 使用 swift_context/self x20、swiftcall/bool w0；函数指针按函数PAC key/zero discriminator重新签名。Mac arm64e 对象反汇编必须确认 strip/sign 后端与 trampoline、braaz 原指针、replacement 不改变 x20。原指针原子发布。
-实际 Mac 构建用 /Users/hua/theos/sdks/iPhoneOS16.5.sdk。该目录内 SDKSettings 自报 iOS 16.4，报告不把目录名当成内部版本证明。target arm64e-apple-ios14.0；包沿用 RootHide iphoneos-arm64e 和原有依赖。
+实际 Mac 构建用 /Users/builder/theos/sdks/iPhoneOS16.5.sdk。该目录内 SDKSettings 自报 iOS 16.4，报告不把目录名当成内部版本证明。target arm64e-apple-ios14.0；包沿用 RootHide iphoneos-arm64e 和原有依赖。
 
 ## 验证边界
 Mac 原生执行生产 getter/guard/config 函数（32组开关/flags、红优先、UUID/函数字节/调用布局 mismatch、配置读取失败）、统一存储/充电/自动锁屏策略与入口回归。生产全部对象 ARC 编译，strip -x、ad-hoc codesign --verify --strict。USTAR raw audit 与 Linux dpkg-deb 解包、完整 source manifest 同源核验。

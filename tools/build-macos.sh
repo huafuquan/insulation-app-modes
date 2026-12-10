@@ -10,8 +10,9 @@ fi
 mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
+python3 tests/test_startup_phase1.py
 plutil -p "$SDK/SDKSettings.plist"
-for test in a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
+for test in slim slim_wifi_differential a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
  python3 "tests/test_$test.py"
 done
 # Historical a20 suite superseded by exact a30 production harness.
@@ -33,10 +34,11 @@ xcrun otool -L "out/dylibs/$name.dylib" | tee out/logs/dependencies.txt
 if xcrun otool -L "out/dylibs/$name.dylib" | /usr/bin/grep -q Preferences.framework; then exit 1; fi
 xcrun nm -gU "out/dylibs/$name.dylib" > out/logs/exports.txt
 python3 tools/package.py
+python3 tests/test_slim.py
 # tools/verify.py is historical dual-module evidence; replaced by test_a31.py.
 python3 tools/release38.py
 cp -a delivery out/delivery
 tar -cf out/package-tree-signed.tar stage
 # No generated binaries/cache/staging in source. All tests/history retained.
-tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-appmode39-cloud-source.tar.gz .
+tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-0.1.43.6-cloud-source.tar.gz .
 echo 'CLOUD_COMPILE_COMPLETE; no install or respring performed'

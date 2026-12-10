@@ -1,4 +1,4 @@
-name: a39 cloud arm64e production audit
+name: 0.1.43.5 release arm64e production audit
 on:
   workflow_dispatch:
 permissions:
@@ -13,6 +13,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: appmode39-cloud-delivery
+          name: release-0.1.43.5-cloud-delivery
           path: out/
           retention-days: 30

@@ -40,6 +40,9 @@ xcrun otool -L "out/dylibs/$name.dylib" | tee out/logs/dependencies.txt
 if xcrun otool -L "out/dylibs/$name.dylib" | /usr/bin/grep -q Preferences.framework; then exit 1; fi
 xcrun nm -gU "out/dylibs/$name.dylib" > out/logs/exports.txt
 xcrun clang -target arm64e-apple-ios14.0 -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra addon/StartupHelper.m -framework Foundation -o out/insulation-startup-save
+cp out/insulation-startup-save out/unstripped/insulation-startup-save
+xcrun strip -x out/insulation-startup-save
+# Strip local symbols before signing; no code or entitlements are removed.
 # codesign embeds the same limited platform/no-sandbox entitlements as the existing one-shot tool pattern.
 codesign --force --sign - --timestamp=none --entitlements addon/StartupHelper.entitlements.plist out/insulation-startup-save
 codesign --verify --strict --verbose=2 out/insulation-startup-save

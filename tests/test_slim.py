@@ -7,7 +7,7 @@ assert 'if(![fresh isEqual:inPendingSnapshot])' in g
 assert 'inWiFiHooksInstalled' not in w and 'dirty' not in s
 assert 'if (path.section < 2)' in ui
 assert 'Insulation Helper 0.1.' not in ui
-assert 'Version: 0.1.43.6+startup2\n' in (R/'tools/package.py').read_text()
+assert 'Version: 0.1.43.6+startup3\n' in (R/'tools/package.py').read_text()
 for p in (R/'addon').iterdir():
  for forbidden in ['DISPATCH_SOURCE_TYPE_TIMER','batteryReset','BatteryDiagnostics','resetBatteryStatistics']:
   assert forbidden not in p.read_text(),(p,forbidden)
@@ -18,6 +18,6 @@ assert 'toggle.on=charging ? [saved respondsToSelector:@selector(boolValue)] && 
 if (R/'stage').exists():
  expected={'usr/libexec/insulation-startup-save','DEBIAN/control','Library/MobileSubstrate/DynamicLibraries/InsulationHelper.dylib','Library/MobileSubstrate/DynamicLibraries/InsulationHelper.plist'}
  assert {str(p.relative_to(R/'stage')) for p in (R/'stage').rglob('*') if p.is_file()}==expected
- c=(R/'stage/DEBIAN/control').read_text();assert 'Version: 0.1.43.6+startup2\n' in c
+ c=(R/'stage/DEBIAN/control').read_text();assert 'Version: 0.1.43.6+startup3\n' in c
  assert plistlib.loads((R/'stage/Library/MobileSubstrate/DynamicLibraries/InsulationHelper.plist').read_bytes())=={'Filter':{'Executables':['SpringBoard','Preferences','backboardd','profiled']}}
 print('PASS slim: deleted duplicate state; whole snapshot authority retained; all 8 global switch labels/keys/actions retained; no timer; aligned version; minimal single dylib payload')

@@ -57,7 +57,20 @@
     self.title = @"启动项";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.view.tintColor = INOrange();
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    // The fixed header is outside the table. Move its native backdrop to the
+    // page so the header and scrolling list share one trait-aware surface.
+    UIView *backdrop = self.recordsTable.backgroundView;
+    self.recordsTable.backgroundView = nil;
+    self.view.backgroundColor = UIColor.clearColor;
+    if (backdrop) {
+        backdrop.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view insertSubview:backdrop atIndex:0];
+        [NSLayoutConstraint activateConstraints:@[
+            [backdrop.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+            [backdrop.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+            [backdrop.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+            [backdrop.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];
+    }
     self.recordsTable.backgroundColor = UIColor.clearColor;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 56;

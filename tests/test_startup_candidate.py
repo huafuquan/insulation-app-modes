@@ -12,6 +12,12 @@ class Candidate(unittest.TestCase):
   self.assertIn('@[self.categories, self.subcategories]',t)
   self.assertNotIn('selectionStatus',t)
   self.assertIn('运行中 未知，未运行 未知',t)
+ def test_page_backdrop(self):
+  u=(R/"addon/StartupUI.inc").read_text()
+  self.assertNotIn("systemGroupedBackgroundColor",u)
+  self.assertIn("self.recordsTable.backgroundView = nil",u)
+  self.assertIn("[self.view insertSubview:backdrop atIndex:0]",u)
+  self.assertIn("[backdrop.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]",u)
  def test_restricted_helper(self):
   s=(R/'addon/StartupHelper.m').read_text(); b=(R/'addon/StartupBridge.h').read_text()
   for x in ['argc != 1','geteuid()!=0','setuid(0)','CFBooleanGetTypeID','O_NOFOLLOW','parent.st_uid==0','request.count != 5','disabled.plist','INStartupSave(']:self.assertIn(x,s)

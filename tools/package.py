@@ -12,7 +12,7 @@ for name,filt in filters.items():
 control=stage/'DEBIAN'; control.mkdir()
 (control/'control').write_text('''Package: hua.insulationhelper
 Name: Insulation Helper
-Version: 0.1.43.6+startup2
+Version: 0.1.43.6+startup3
 Architecture: iphoneos-arm64e
 Maintainer: hua
 Author: hua
@@ -24,11 +24,10 @@ Depends: firmware (>= 15.0), com.doimty.insulation, mobilesubstrate (>= 0.9.5000
 Description: Independent application mode settings for the original Insulation package.
  Original package files remain untouched. RootHide bootstrap is required.
 ''')
-with (control/'control').open('a') as f:
- f.write('Installed-Size: '+str(sum((p.stat().st_size+1023)//1024 for p in dest.iterdir()))+'\n')
-print('PASS: independent addon tree, one paired-process loader filter, no vendor binaries; restricted setuid helper')
-
 helper=stage/'usr/libexec/insulation-startup-save'
 helper.parent.mkdir(parents=True,exist_ok=True)
 shutil.copy2('out/insulation-startup-save',helper)
 os.chmod(helper,0o4755)
+with (control/'control').open('a') as f:
+ f.write('Installed-Size: '+str(sum((p.stat().st_size+1023)//1024 for p in stage.rglob('*') if p.is_file() and 'DEBIAN' not in p.relative_to(stage).parts))+'\n')
+print('PASS: independent addon tree, full payload size including restricted helper')

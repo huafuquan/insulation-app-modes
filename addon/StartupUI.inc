@@ -81,9 +81,8 @@
 }
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return section ? 12 : 52; }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (self.categories.selectedSegmentIndex != 0) return @"第一阶段未接入系统服务运行状态；不会使用 false 值推断运行情况。";
-    if (section == 1) return @"仅解析所选文件并预览，不覆盖目标文件，不执行服务操作。";
-    return [NSString stringWithFormat:@"显示 %lu / %lu 项\n%@%@", (unsigned long)self.filtered.count, (unsigned long)self.labels.count, self.readStatus ?: @"", self.sourcePath.length ? [@"\n路径：" stringByAppendingString:self.sourcePath] : @""];
+    // Preserve the requested footer-free settings presentation.
+    return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INStartupLabel"];

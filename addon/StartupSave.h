@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #include "StartupFileIO.h"
+#include <sys/mount.h>
 
 // Never rename/unlink the target: it may be a file-level mount.
 static NSData *INStartupReadFD(int fd) {
@@ -17,8 +18,22 @@ static BOOL INStartupSave(NSString *path, NSData *expected, NSDictionary *record
     [NSPropertyListSerialization propertyListWithData:expected options:0 format:&format error:NULL];
     NSData *next = [NSPropertyListSerialization dataWithPropertyList:records format:format options:0 error:&error];
     if (!next || next.length > 8*1024*1024) { if (message) *message = error.localizedDescription ?: @"保存内容超过限制"; return NO; }
+    // Check the selected source itself, never infer its flags from the system mirror.
+    // Do not retry a different namespace or remount when this view is read-only.
+    struct statfs selectedFS;
+    if (statfs(path.fileSystemRepresentation, &selectedFS) == 0 && (selectedFS.f_flags & MNT_RDONLY)) {
+        if (message) *message = @"所选源文件所在挂载视图为只读；未尝试读写打开或写入。系统 bindfs 镜像与 jbroot 源视图可能不同，不自动切换路径或修改挂载。";
+        return NO;
+    }
     int fd = open(path.fileSystemRepresentation, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) { if (message) *message = [NSString stringWithFormat:@"受限保存入口 open 失败：%s（errno %d）。未写目标；请核对 helper 权限/沙箱与挂载。", strerror(errno), errno]; return NO; }
+    if (fd < 0) {
+        int openError = errno;
+        NSString *reason = openError == EROFS ? @"当前所选视图只读" :
+            openError == EPERM ? @"进程环境拒绝写入；仅凭 EPERM 不能确定具体保护原因" :
+            openError == EACCES ? @"访问被拒绝；不自动改变权限" : @"打开失败";
+        if (message) *message = [NSString stringWithFormat:@"受限保存入口 open 失败：%s（errno %d）。%@。未写目标；不切换到系统镜像、不重试其他保存链。", strerror(openError), openError, reason];
+        return NO;
+    }
     BOOL result = NO; BOOL locked = flock(fd, LOCK_EX | LOCK_NB) == 0;
     struct stat initial, current;
     if (!locked || fstat(fd, &initial) || !S_ISREG(initial.st_mode) || initial.st_dev != device || initial.st_ino != inode || stat(path.fileSystemRepresentation, &current) || initial.st_dev != current.st_dev || initial.st_ino != current.st_ino || ![INStartupReadFD(fd) isEqual:expected]) {

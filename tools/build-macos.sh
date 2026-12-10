@@ -12,6 +12,9 @@ exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
 python3 tests/test_startup_candidate.py
 python3 tests/test_startup5_scope.py
+python3 tests/test_startup6_scope.py
+xcrun clang -fobjc-arc -fblocks -framework Foundation tests/test_startup6_mount.m -o out/startup6-mount-test
+out/startup6-mount-test
 xcrun clang -Wall -Wextra -Werror tests/test_startup_fileio.c -o out/startup-fileio-test
 out/startup-fileio-test
 xcrun clang -fobjc-arc -fblocks -framework Foundation tests/test_startup_save.m -o out/startup-save-test

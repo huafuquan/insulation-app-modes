@@ -13,6 +13,9 @@ static NSString *INHelperRoot(void) {
     NSString *executable = @(resolved), *suffix = @"/usr/libexec/insulation-startup-save";
     if (![executable hasSuffix:suffix]) return nil;
     NSString *root = [executable substringToIndex:executable.length-suffix.length];
+    // RootHide bootstrap tools can resolve their installed path as /usr/libexec/...
+    // in the bootstrap namespace, where the current jbroot is /. No old-root scan.
+    if (root.length == 0) return @"/";
     if (![root.lastPathComponent hasPrefix:@".jbroot-"] || root.lastPathComponent.length != 24) return nil;
     return root;
 }

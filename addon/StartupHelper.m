@@ -16,6 +16,59 @@ static NSString *INHelperRoot(void) {
     if (![root.lastPathComponent hasPrefix:@".jbroot-"] || root.lastPathComponent.length != 24) return nil;
     return root;
 }
+static NSString *INHelperTarget(NSString *root) {
+    return [root stringByAppendingPathComponent:@"mnt/var/db/com.apple.xpc.launchd/disabled.plist"];
+}
+static int INHelperParent(NSString *root, BOOL *valid) {
+    // Walk every fixed component without symlinks. Hold directory descriptors through save.
+    int directory = open(root.fileSystemRepresentation, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    for (NSString *component in @[@"mnt", @"var", @"db", @"com.apple.xpc.launchd"]) {
+        int next = directory < 0 ? -1 : openat(directory, component.UTF8String, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        if (directory >= 0) close(directory); directory = next;
+        if (directory < 0) return -1;
+    }
+    NSString *path = INHelperTarget(root);
+    struct stat parent, namedParent;
+    BOOL parentOK = fstat(directory, &parent)==0 && stat(path.stringByDeletingLastPathComponent.fileSystemRepresentation, &namedParent)==0 && parent.st_dev==namedParent.st_dev && parent.st_ino==namedParent.st_ino && parent.st_uid==0 && !(parent.st_mode & 0022);
+    *valid = parentOK; return directory;
+}
+static NSString *INHelperIdentity(void) {
+    return [NSString stringWithFormat:@"uid=%u euid=%u gid=%u egid=%u",getuid(),geteuid(),getgid(),getegid()];
+}
+static void INHelperStat(NSMutableString *text, NSString *path, BOOL link) {
+    struct stat st; errno=0; int rc=link ? lstat(path.fileSystemRepresentation,&st) : stat(path.fileSystemRepresentation,&st); int e=errno;
+    [text appendFormat:@"%@ rc=%d errno=%d (%s)",link ? @"lstat" : @"stat",rc,e,strerror(e)];
+    if (!rc) [text appendFormat:@" dev=%llu ino=%llu uid=%u gid=%u mode=%o flags=0x%x size=%lld mtime=%lld",(unsigned long long)st.st_dev,(unsigned long long)st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_flags,(long long)st.st_size,(long long)st.st_mtime];
+    [text appendString:@"\n"];
+}
+static NSDictionary *INHelperDiagnose(NSString *root, NSString *initial) {
+    NSMutableString *text=[NSMutableString stringWithFormat:@"Insulation startup4 diagnostic\nentry %@\ncurrent %@\nroot=%@\ntarget=%@\n",initial,INHelperIdentity(),root,INHelperTarget(root)];
+    [text appendFormat:@"system=%@\n",NSProcessInfo.processInfo.operatingSystemVersionString];
+    for(NSString *candidate in @[@"/bin/launchctl",@"/usr/bin/launchctl",[root stringByAppendingPathComponent:@"bin/launchctl"],[root stringByAppendingPathComponent:@"usr/bin/launchctl"]]) {
+        char actual[PATH_MAX]; errno=0; char *found=realpath(candidate.fileSystemRepresentation,actual); int e=errno;
+        [text appendFormat:@"launchctl candidate=%@ resolved=%s realpath_errno=%d exists=%d executable=%d\n",candidate,found ? actual : "unavailable",e,access(candidate.fileSystemRepresentation,F_OK)==0,access(candidate.fileSystemRepresentation,X_OK)==0];
+    }
+    [text appendString:@"service capability metadata only; no launchctl command executed; loaded != running PID\n"];
+    char executable[PATH_MAX]; uint32_t n=sizeof(executable); int er=_NSGetExecutablePath(executable,&n);
+    [text appendFormat:@"executable rc=%d path=%s\n",er,er ? "unavailable" : executable];
+    NSString *path=INHelperTarget(root); char resolved[PATH_MAX]; errno=0; char *rp=realpath(path.fileSystemRepresentation,resolved); int re=errno;
+    [text appendFormat:@"realpath=%s errno=%d (%s)\n",rp ? resolved : "unavailable",re,strerror(re)];
+    INHelperStat(text,path,YES); INHelperStat(text,path,NO);
+    BOOL valid=NO; errno=0; int directory=INHelperParent(root,&valid); int pe=errno;
+    [text appendFormat:@"production-parent fd=%d valid=%d errno=%d (%s)\n",directory,valid,pe,strerror(pe)];
+    if(directory>=0)close(directory);
+    for(NSNumber *mode in @[@(O_RDONLY),@(O_RDWR)]) {
+        errno=0; int fd=open(path.fileSystemRepresentation,mode.intValue|O_NOFOLLOW|O_CLOEXEC); int e=errno;
+        [text appendFormat:@"open %@|O_NOFOLLOW|O_CLOEXEC fd=%d errno=%d (%s)\n",mode.intValue==O_RDONLY ? @"O_RDONLY" : @"O_RDWR",fd,e,strerror(e)];
+        if(fd>=0) { struct stat st; errno=0; int rc=fstat(fd,&st); int fe=errno;
+            [text appendFormat:@"fstat rc=%d errno=%d",rc,fe];
+            if(!rc)[text appendFormat:@" dev=%llu ino=%llu flags=0x%x size=%lld mtime=%lld",(unsigned long long)st.st_dev,(unsigned long long)st.st_ino,st.st_flags,(long long)st.st_size,(long long)st.st_mtime];
+            [text appendString:@"\n"]; close(fd);
+        }
+    }
+    INHelperStat(text,path,NO);
+    return @{@"ok":@YES,@"message":text};
+}
 static NSDictionary *INHelperHandle(NSDictionary *request, NSString *root) {
     if (![request isKindOfClass:NSDictionary.class] || request.count != 5) return @{ @"ok":@NO, @"message":@"无效请求" };
     NSData *expected = request[@"expected"]; NSDictionary *updates = request[@"updates"]; NSArray *removals = request[@"removals"];
@@ -30,16 +83,9 @@ static NSDictionary *INHelperHandle(NSDictionary *request, NSString *root) {
     for (id key in updates) if (CFGetTypeID((__bridge CFTypeRef)updates[key]) != CFBooleanGetTypeID()) return @{ @"ok":@NO, @"message":@"值必须为布尔值" };
     for (id key in removals) [records removeObjectForKey:key];
     [records addEntriesFromDictionary:updates];
-    // Walk every fixed component without symlinks. Hold directory descriptors through save.
-    int directory = open(root.fileSystemRepresentation, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
-    for (NSString *component in @[@"mnt", @"var", @"db", @"com.apple.xpc.launchd"]) {
-        int next = directory < 0 ? -1 : openat(directory, component.UTF8String, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
-        if (directory >= 0) close(directory); directory = next;
-        if (directory < 0) return @{ @"ok":@NO, @"message":@"固定目标父目录不可用或含符号链接；未保存" };
-    }
-    NSString *path = [root stringByAppendingPathComponent:@"mnt/var/db/com.apple.xpc.launchd/disabled.plist"];
-    struct stat parent, namedParent;
-    BOOL parentOK = fstat(directory, &parent)==0 && stat(path.stringByDeletingLastPathComponent.fileSystemRepresentation, &namedParent)==0 && parent.st_dev==namedParent.st_dev && parent.st_ino==namedParent.st_ino && parent.st_uid==0 && !(parent.st_mode & 0022);
+    BOOL parentOK=NO; int directory=INHelperParent(root,&parentOK);
+    if(directory<0)return @{ @"ok":@NO, @"message":@"固定目标父目录不可用或含符号链接；未保存" };
+    NSString *path=INHelperTarget(root);
     NSString *message = nil;
     BOOL ok = parentOK && INStartupSave(path, expected, records, [request[@"device"] unsignedLongLongValue], [request[@"inode"] unsignedLongLongValue], &message);
     close(directory);
@@ -47,17 +93,26 @@ static NSDictionary *INHelperHandle(NSDictionary *request, NSString *root) {
 }
 #ifndef IN_STARTUP_HELPER_TEST
 int main(int argc, char **argv) { @autoreleasepool {
-    (void)argv; alarm(20); umask(0077); struct rlimit core = {0,0}; setrlimit(RLIMIT_CORE, &core);
-    if (argc != 1 || (getuid()!=501 && getuid()!=0) || geteuid()!=0 || setgid(0) || setuid(0)) return 77;
+    BOOL diagnostic = argc==2 && strcmp(argv[1],"--diagnose")==0;
+    NSString *initial=INHelperIdentity();
+    alarm(20); umask(0077); struct rlimit core = {0,0}; setrlimit(RLIMIT_CORE, &core);
+    errno=0;
+    if ((!diagnostic && argc != 1) || (getuid()!=501 && getuid()!=0) || geteuid()!=0 || setgid(0) || setuid(0)) {
+        NSString *failure=[NSString stringWithFormat:@"Insulation startup4 diagnostic preflight failed\nentry %@\ncurrent %@\nerrno=%d (%s)\n",initial,INHelperIdentity(),errno,strerror(errno)];
+        if(diagnostic)fputs(failure.UTF8String,stdout);
+        else { NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"ok":@NO,@"message":failure} format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL]; fwrite(data.bytes,1,data.length,stdout); }
+        return 77;
+    }
     // Darwin has no portable clearenv; replace the process environment with a fixed empty vector.
     extern char **environ; static char *emptyEnvironment[] = {NULL}; environ = emptyEnvironment;
     setenv("HOME", "/var/root", 1);
     NSString *root = INHelperRoot(); if (!root) return 78;
+    if(diagnostic) { NSString *text=INHelperDiagnose(root,initial)[@"message"]; fputs(text.UTF8String,stdout); return 0; }
     NSMutableData *input = [NSMutableData data]; uint8_t buffer[8192]; ssize_t n;
     while ((n=read(STDIN_FILENO,buffer,sizeof(buffer)))>0) { if(input.length+(NSUInteger)n>12*1024*1024) return 65; [input appendBytes:buffer length:(NSUInteger)n]; }
     if(n<0) return 74;
     id request = [NSPropertyListSerialization propertyListWithData:input options:0 format:NULL error:NULL];
-    NSDictionary *response = INHelperHandle(request,root);
+    NSDictionary *response = [request isKindOfClass:NSDictionary.class] && [request isEqual:@{@"operation":@"diagnose"}] ? INHelperDiagnose(root,initial) : INHelperHandle(request,root);
     NSData *output = [NSPropertyListSerialization dataWithPropertyList:response format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     const uint8_t *bytes=output.bytes; NSUInteger offset=0;
     while(offset<output.length) { n=write(STDOUT_FILENO,bytes+offset,output.length-offset); if(n<=0) return 74; offset+=(NSUInteger)n; }

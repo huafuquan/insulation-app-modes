@@ -24,6 +24,7 @@
 
 @property(strong) NSMutableSet<NSString *> *selectedLabels;
 @property(strong) UIStackView *toolbar;
+- (void)copyStartupDiagnostic;
 - (void)importStartup;
 - (void)exportActualStartup;
 - (void)toggleStartupSelection;
@@ -83,7 +84,7 @@
     self.search.searchBar.placeholder = @"搜索服务 label";
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshStartup)];
+    self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshStartup)], [[UIBarButtonItem alloc] initWithTitle:@"复制诊断" style:UIBarButtonItemStylePlain target:self action:@selector(copyStartupDiagnostic)]];
     self.subcategories = [[UISegmentedControl alloc] initWithItems:@[@"已禁用", @"已启用"]];
     self.subcategories.selectedSegmentIndex = 0;
     [self.subcategories addTarget:self action:@selector(subcategoryChanged) forControlEvents:UIControlEventValueChanged];

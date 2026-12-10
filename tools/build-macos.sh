@@ -17,6 +17,8 @@ xcrun clang -fobjc-arc -fblocks -framework Foundation tests/test_startup_save.m 
 out/startup-save-test
 xcrun clang -fobjc-arc -fblocks -framework Foundation tests/test_startup_helper.m -o out/startup-helper-test
 out/startup-helper-test
+xcrun clang -fobjc-arc -fblocks -framework Foundation tests/test_startup_diagnostic.m -o out/startup-diagnostic-test
+out/startup-diagnostic-test
 plutil -p "$SDK/SDKSettings.plist"
 for test in slim slim_wifi_differential a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
  python3 "tests/test_$test.py"

@@ -1,3 +1,9 @@
+- (void)copyStartupDiagnostic {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSString *text=INStartupDiagnostic();
+        dispatch_async(dispatch_get_main_queue(), ^{ UIPasteboard.generalPasteboard.string=text; [self startupNotice:@"helper 诊断结果已复制。"]; });
+    });
+}
 - (UIView *)startupHeader {
     UIStackView *container = INApplicationToolbar();
     UIStackView *buttons = container.arrangedSubviews.firstObject; self.toolbar = buttons;

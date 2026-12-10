@@ -21,7 +21,12 @@ class Candidate(unittest.TestCase):
  def test_restricted_helper(self):
   s=(R/'addon/StartupHelper.m').read_text(); b=(R/'addon/StartupBridge.h').read_text()
   for x in ['argc != 1','geteuid()!=0','setuid(0)','CFBooleanGetTypeID','O_NOFOLLOW','parent.st_uid==0','request.count != 5','disabled.plist','INStartupSave(']:self.assertIn(x,s)
-  for bad in ['system(','popen(','execv(','launchctl','chmod(','chown(']:self.assertNotIn(bad,s)
+  for bad in ['system(','popen(','execv(','posix_spawn(','chmod(','chown(']:self.assertNotIn(bad,s)
+  self.assertIn('no launchctl command executed',s)
+  diagnostic=s[s.index('static NSDictionary *INHelperDiagnose'):s.index('static NSDictionary *INHelperHandle')]
+  for bad in ['write(', 'O_CREAT', 'O_TRUNC', 'INStartupSave(', 'ftruncate(', 'chmod(', 'chflags(']:self.assertNotIn(bad,diagnostic)
+  self.assertEqual(b.count('posix_spawn(&pid'),1)
+  self.assertIn('INStartupHelperExchange(helper,request',b)
   self.assertIn('INStartupPrivilegedSave(', (R/'addon/StartupEditor.inc').read_text())
   self.assertNotIn('if (!INStartupSave(', (R/'addon/StartupEditor.inc').read_text())
   self.assertIn('posix_spawn(',b); self.assertIn('[plist isEqual:records]',b)

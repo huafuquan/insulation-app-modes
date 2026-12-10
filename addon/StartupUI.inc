@@ -1,6 +1,7 @@
 // Included after native backdrop/colors are defined; shares the existing UIKit surface.
 #import "StartupReadOnly.h"
 #import "StartupDescriptions.h"
+#import "StartupMount.h"
 @interface INStartupController : UITableViewController <UISearchResultsUpdating, UIDocumentPickerDelegate>
 @property(strong) UISegmentedControl *categories;
 @property(strong) UISearchController *search;
@@ -9,8 +10,41 @@
 @property(copy) NSString *readStatus;
 @property(copy) NSString *sourcePath;
 @property BOOL loading;
+@property BOOL recordsLoaded;
+@property(copy) NSString *mountEvidence;
+@property(strong) UILabel *recordSummary;
+@property(strong) UILabel *mountSummary;
+@property BOOL selecting;
+@property BOOL showAllRecords;
+@property(copy) NSDictionary *actualRecords;
+- (void)toggleFileRecords;
+@property(strong) NSMutableSet<NSString *> *selectedLabels;
+@property(strong) UILabel *selectionStatus;
+@property(strong) UIStackView *toolbar;
+- (void)importStartup;
+- (void)exportActualStartup;
+- (void)toggleStartupSelection;
+- (void)updateStartupSelection;
+- (void)selectAllStartup;
+- (void)batchDeleteStartup;
+- (void)batchEnableStartup;
+- (void)batchDisableStartup;
+- (void)batchStartupAction:(NSUInteger)index;
+- (void)shareActualStartup;
+- (void)cancelStartupSelection;
+@property(strong) NSMutableDictionary *draft;
+@property(copy) NSDictionary *draftUndo;
+@property(copy) NSData *draftOriginal;
+@property(copy) NSString *draftPath;
+- (void)editStartupDraft;
+- (void)promptStartupLabel:(BOOL)remove;
+- (void)exportStartupDraft;
+- (BOOL)stageStartupChanges:(NSDictionary *)updates removals:(NSArray<NSString *> *)removals;
+- (BOOL)changeStartupLabel:(NSString *)key remove:(BOOL)remove disabled:(BOOL)disabled;
 @end
 @implementation INStartupController
+#include "StartupEditor.inc"
+#include "StartupToolbar.inc"
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -26,26 +60,32 @@
     [self.categories addTarget:self action:@selector(categoryChanged) forControlEvents:UIControlEventValueChanged];
     self.search = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.search.searchResultsUpdater = self; self.search.obscuresBackgroundDuringPresentation = NO;
-    self.search.searchBar.placeholder = @"搜索启动项 label";
+    self.search.searchBar.placeholder = @"搜索服务 label、作用或禁用后果";
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshStartup)];
+    self.selectedLabels = [NSMutableSet set];
     [self refreshStartup];
 }
-- (void)categoryChanged { [self.tableView reloadData]; }
+- (void)categoryChanged { [self cancelStartupSelection]; [self.tableView reloadData]; }
 - (void)updateSearchResultsForSearchController:(UISearchController *)search {
     NSString *query = [search.searchBar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    self.filtered = query.length ? [self.labels filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *label, NSDictionary *bindings) { return [label rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound; }]] : self.labels;
+    NSArray *visible = self.showAllRecords ? [self.actualRecords.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)] : self.labels;
+    self.filtered = query.length ? [visible filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *label, NSDictionary *bindings) { return [label rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound || [INStartupDescription(label) rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound; }]] : visible;
+    [self.selectedLabels intersectSet:[NSSet setWithArray:self.filtered]];
+    [self updateStartupSelection];
     [self.tableView reloadData];
 }
 - (void)refreshStartup {
     if (self.loading) return;
+    [self cancelStartupSelection];
+    self.recordsLoaded = NO; self.actualRecords = nil; self.mountEvidence = @"挂载状态未知";
     self.loading = YES; self.labels = @[]; self.filtered = @[];
     self.readStatus = @"正在读取…"; self.sourcePath = nil;
     self.navigationItem.rightBarButtonItem.enabled = NO; [self.tableView reloadData];
     __weak INStartupController *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *message = nil; NSString *path = INStartupDisabledPath(&message);
-        NSArray *labels = nil; NSUInteger falseCount = 0;
+        NSArray *labels = nil; NSDictionary *records = nil; NSUInteger falseCount = 0;
         if (path) {
             NSError *error = nil;
             NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:&error];
@@ -54,36 +94,37 @@
             else {
                 NSData *data = [NSData dataWithContentsOfFile:path options:0 error:&error];
                 if (!data) message = [NSString stringWithFormat:@"读取失败：%@", error.localizedDescription ?: @"无权限"];
-                else labels = INStartupParse(data, &message, &falseCount);
+                else { labels = INStartupParse(data, &message, &falseCount); if (labels) records = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL]; }
             }
         }
+        NSString *mountEvidence = INStartupMountEvidence(path);
         if (labels) message = [NSString stringWithFormat:@"只读：%lu 项为 true；%lu 项为 false（不代表未在运行）。", (unsigned long)labels.count, (unsigned long)falseCount];
         dispatch_async(dispatch_get_main_queue(), ^{
             INStartupController *controller = weakSelf; if (!controller) return;
             controller.loading = NO; controller.sourcePath = path;
-            controller.labels = labels ?: @[]; controller.readStatus = message ?: @"读取失败。";
+            controller.recordsLoaded = labels != nil; controller.mountEvidence = mountEvidence; controller.actualRecords = records ?: @{}; controller.labels = labels ?: @[]; controller.readStatus = message ?: @"读取失败。";
             controller.navigationItem.rightBarButtonItem.enabled = YES;
             [controller updateSearchResultsForSearchController:controller.search];
         });
     });
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.categories.selectedSegmentIndex == 0 ? 2 : 1; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (self.categories.selectedSegmentIndex != 0) return 1;
-    return section == 1 ? 1 : MAX((NSUInteger)1, self.filtered.count);
+    return MAX((NSUInteger)1, self.filtered.count);
 }
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     if (section) return nil;
-    UIView *container = [UIView new]; self.categories.translatesAutoresizingMaskIntoConstraints = NO;
-    [container addSubview:self.categories];
-    [NSLayoutConstraint activateConstraints:@[[self.categories.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16], [self.categories.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-16], [self.categories.topAnchor constraintEqualToAnchor:container.topAnchor constant:8], [self.categories.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-8]]];
-    return container;
+    return [self startupHeader];
 }
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return section ? 12 : 52; }
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    CGFloat width = MAX((CGFloat)100, tableView.bounds.size.width - 64);
+    CGFloat text = [@"仅修改启动项挂载文件，请挂载后使用（挂载状态未知）" boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:12]} context:nil].size.height;
+    return 210 + text;
+}
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (self.categories.selectedSegmentIndex != 0) return @"第一阶段未接入系统服务运行状态；不会使用 false 值推断运行情况。";
-    if (section == 1) return @"仅解析所选文件并预览，不覆盖目标文件，不执行服务操作。";
-    return [NSString stringWithFormat:@"显示 %lu / %lu 项\n%@%@", (unsigned long)self.filtered.count, (unsigned long)self.labels.count, self.readStatus ?: @"", self.sourcePath.length ? [@"\n路径：" stringByAppendingString:self.sourcePath] : @""];
+    // Preserve the requested footer-free settings presentation.
+    return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INStartupLabel"];
@@ -93,37 +134,15 @@
     cell.detailTextLabel.numberOfLines = 0; cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleNone; cell.detailTextLabel.text = nil;
     if (self.categories.selectedSegmentIndex != 0) cell.textLabel.text = @"尚未接入";
-    else if (path.section == 1) { cell.textLabel.text = @"文件导入（仅预览）"; cell.textLabel.textColor = INOrange(); cell.selectionStyle = UITableViewCellSelectionStyleDefault; }
-    else if (!self.filtered.count) cell.textLabel.text = self.loading ? @"正在读取…" : (self.labels.count ? @"没有匹配的启动项" : @"暂无可展示的禁用项，请查看下方读取状态");
-    else { cell.textLabel.text = self.filtered[path.row]; cell.detailTextLabel.text = INStartupDescription(self.filtered[path.row]); }
+    else if (!self.filtered.count) cell.textLabel.text = self.loading ? @"正在读取…" : (self.labels.count ? @"没有匹配的启动项" : (self.readStatus ?: @"暂无可展示的禁用项"));
+    else { cell.textLabel.text = [NSString stringWithFormat:@"%@%@", self.filtered[path.row], self.showAllRecords ? ([self.actualRecords[self.filtered[path.row]] boolValue] ? @" · true" : @" · false（非运行状态）") : @""]; cell.detailTextLabel.text = INStartupDescription(self.filtered[path.row]); cell.accessoryType = self.selecting && [self.selectedLabels containsObject:self.filtered[path.row]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone; cell.selectionStyle = self.selecting ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone; }
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
-    if (self.categories.selectedSegmentIndex != 0 || path.section != 1) return;
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
-    picker.delegate = self; picker.allowsMultipleSelection = NO;
-    [self presentViewController:picker animated:YES completion:nil];
-}
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSURL *url = urls.firstObject; if (!url) return;
-    __weak INStartupController *weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        BOOL scoped = [url startAccessingSecurityScopedResource];
-        NSString *message = nil; NSNumber *size = nil;
-        [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
-        NSUInteger falseCount = 0;
-        NSArray *labels = nil;
-        if (!size || size.unsignedLongLongValue > 8 * 1024 * 1024) message = @"无法确认文件大小，或文件超过 8 MiB 预览限制。";
-        else labels = INStartupParse([NSData dataWithContentsOfURL:url], &message, &falseCount);
-        if (scoped) [url stopAccessingSecurityScopedResource];
-        NSString *preview = labels ? [NSString stringWithFormat:@"%@\ntrue：%lu，false：%lu（非运行状态）\n%@%@\n仅预览，未写入目标文件。", url.lastPathComponent, (unsigned long)labels.count, (unsigned long)falseCount, [[labels subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)100, labels.count))] componentsJoinedByString:@"\n"], labels.count > 100 ? @"\n…仅展示前 100 项" : @""] : message;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            INStartupController *owner = weakSelf; if (!owner || !owner.view.window) return;
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:labels ? @"文件预览" : @"无法预览" message:preview preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
-            [owner presentViewController:alert animated:YES completion:nil];
-        });
-    });
+    if (!self.selecting || self.categories.selectedSegmentIndex != 0 || path.row >= self.filtered.count) return;
+    NSString *key = self.filtered[path.row];
+    if ([self.selectedLabels containsObject:key]) [self.selectedLabels removeObject:key]; else [self.selectedLabels addObject:key];
+    [self updateStartupSelection]; [tableView reloadData];
 }
 @end

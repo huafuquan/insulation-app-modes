@@ -609,7 +609,6 @@ static char INEntryToggleKey;
 @end
 
 #include "StartupUI.inc"
-#include "RuleTabs.inc"
 
 @implementation INCPUEntryCell
 - (UISwitch *)toggle { return objc_getAssociatedObject(self, &INEntryToggleKey); }
@@ -669,15 +668,15 @@ static char INEntryToggleKey;
 }
 - (void)openStartup {
     UIViewController *owner = [self owner];
-    if (owner.navigationController) [owner.navigationController pushViewController:[[INRuleTabsController alloc] initWithCategory:2] animated:YES];
+    if (owner.navigationController) [owner.navigationController pushViewController:[INStartupController new] animated:YES];
 }
 - (void)openBattery {
     UIViewController *owner = [self owner];
-    if (owner.navigationController) [owner.navigationController pushViewController:[[INRuleTabsController alloc] initWithCategory:1] animated:YES];
+    if (owner.navigationController) [owner.navigationController pushViewController:[INCPUBatteryController new] animated:YES];
 }
 - (void)openApps {
     UIViewController *owner = [self owner];
-    if (owner.navigationController) [owner.navigationController pushViewController:[[INRuleTabsController alloc] initWithCategory:0] animated:YES];
+    if (owner.navigationController) [owner.navigationController pushViewController:[INCPUAppsController new] animated:YES];
 }
 @end
 static Class INEntryCardClass;

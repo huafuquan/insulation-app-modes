@@ -1,0 +1,14 @@
+{
+  "fixture_entries": 341,
+  "ios_exact_label_verified_count": 0,
+  "cross_platform_documented_inference_count": 2,
+  "unknown_count": 339,
+  "runtime_disable_risk_verified_count": 0,
+  "scope": "launchd labels, not necessarily independent resident processes",
+  "entries": [
+    {"label":"com.apple.photoanalysisd","source":"https://keith.github.io/xcode-man-pages/photoanalysisd.8.html","source_fact":"macOS photo library analysis agent; Memories, People, scene/object search","status":"同名macOS用途已证；iOS label映射及禁用风险为推测，未实测"},
+    {"label":"com.apple.GameController.gamecontrollerd","source":"https://keith.github.io/xcode-man-pages/gamecontrollerd.8.html","source_fact":"arbitrates hardware game controller access amongst GameController framework apps","status":"同名macOS用途已证；iOS label映射及禁用风险为推测，未实测"}
+  ],
+  "fallback":"用途尚未核实；禁用影响未确认。",
+  "privacy":"完整用户清单仅存本地 evidence/labels-local-only.txt，不提交仓库或源码发布包。"
+}

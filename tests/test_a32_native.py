@@ -6,7 +6,7 @@ import subprocess,tempfile,sys
 R=Path(__file__).resolve().parents[1]
 H=R/'companion-test-source'
 # Paired source supplied outside production payload by build operator.
-if not H.exists(): H=Path('/Users/builder/ScreenCoreHelper-builds/drawer79')
+if not H.exists(): H=Path('/Users/hua/ScreenCoreHelper-builds/drawer79')
 u=(R/'addon/UI.m').read_text();g=(R/'addon/GlobalPolicy.h').read_text()
 assert 'class_replaceMethod(root,NSSelectorFromString(@"insCurrentMode")' not in u
 assert '[NSHashTable weakObjectsHashTable]' in u and 'root.isViewLoaded && root.view.window' in u

@@ -42,7 +42,7 @@ static void INHelperStat(NSMutableString *text, NSString *path, BOOL link) {
     [text appendString:@"\n"];
 }
 static NSDictionary *INHelperDiagnose(NSString *root, NSString *initial) {
-    NSMutableString *text=[NSMutableString stringWithFormat:@"Insulation startup4 diagnostic\nentry %@\ncurrent %@\nroot=%@\ntarget=%@\n",initial,INHelperIdentity(),root,INHelperTarget(root)];
+    NSMutableString *text=[NSMutableString stringWithFormat:@"Insulation startup5 diagnostic\nentry %@\ncurrent %@\nroot=%@\ntarget=%@\n",initial,INHelperIdentity(),root,INHelperTarget(root)];
     [text appendFormat:@"system=%@\n",NSProcessInfo.processInfo.operatingSystemVersionString];
     for(NSString *candidate in @[@"/bin/launchctl",@"/usr/bin/launchctl",[root stringByAppendingPathComponent:@"bin/launchctl"],[root stringByAppendingPathComponent:@"usr/bin/launchctl"]]) {
         char actual[PATH_MAX]; errno=0; char *found=realpath(candidate.fileSystemRepresentation,actual); int e=errno;
@@ -57,9 +57,15 @@ static NSDictionary *INHelperDiagnose(NSString *root, NSString *initial) {
     BOOL valid=NO; errno=0; int directory=INHelperParent(root,&valid); int pe=errno;
     [text appendFormat:@"production-parent fd=%d valid=%d errno=%d (%s)\n",directory,valid,pe,strerror(pe)];
     if(directory>=0)close(directory);
-    for(NSNumber *mode in @[@(O_RDONLY),@(O_RDWR)]) {
-        errno=0; int fd=open(path.fileSystemRepresentation,mode.intValue|O_NOFOLLOW|O_CLOEXEC); int e=errno;
-        [text appendFormat:@"open %@|O_NOFOLLOW|O_CLOEXEC fd=%d errno=%d (%s)\n",mode.intValue==O_RDONLY ? @"O_RDONLY" : @"O_RDWR",fd,e,strerror(e)];
+    // Fixed-path, bounded flag matrix: open/fstat/close only. No write/create/truncate.
+    const int probeFlags[] = {O_RDONLY|O_NOFOLLOW|O_CLOEXEC, O_RDWR,
+        O_RDWR|O_NOFOLLOW, O_RDWR|O_CLOEXEC, O_RDWR|O_NOFOLLOW|O_CLOEXEC};
+    NSArray<NSString *> *probeNames = @[@"O_RDONLY|O_NOFOLLOW|O_CLOEXEC", @"O_RDWR",
+        @"O_RDWR|O_NOFOLLOW", @"O_RDWR|O_CLOEXEC", @"O_RDWR|O_NOFOLLOW|O_CLOEXEC"];
+    [text appendString:@"fixed-target open flag matrix; no write/create/truncate; an O_RDWR descriptor alone is not a save test\n"];
+    for(NSUInteger probe=0; probe<sizeof(probeFlags)/sizeof(probeFlags[0]); probe++) {
+        errno=0; int fd=open(path.fileSystemRepresentation,probeFlags[probe]); int e=errno;
+        [text appendFormat:@"open %@ flags=0x%x fd=%d errno=%d (%s)\n",probeNames[probe],probeFlags[probe],fd,e,strerror(e)];
         if(fd>=0) { struct stat st; errno=0; int rc=fstat(fd,&st); int fe=errno;
             [text appendFormat:@"fstat rc=%d errno=%d",rc,fe];
             if(!rc)[text appendFormat:@" dev=%llu ino=%llu flags=0x%x size=%lld mtime=%lld",(unsigned long long)st.st_dev,(unsigned long long)st.st_ino,st.st_flags,(long long)st.st_size,(long long)st.st_mtime];
@@ -98,7 +104,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     alarm(20); umask(0077); struct rlimit core = {0,0}; setrlimit(RLIMIT_CORE, &core);
     errno=0;
     if ((!diagnostic && argc != 1) || (getuid()!=501 && getuid()!=0) || geteuid()!=0 || setgid(0) || setuid(0)) {
-        NSString *failure=[NSString stringWithFormat:@"Insulation startup4 diagnostic preflight failed\nentry %@\ncurrent %@\nerrno=%d (%s)\n",initial,INHelperIdentity(),errno,strerror(errno)];
+        NSString *failure=[NSString stringWithFormat:@"Insulation startup5 diagnostic preflight failed\nentry %@\ncurrent %@\nerrno=%d (%s)\n",initial,INHelperIdentity(),errno,strerror(errno)];
         if(diagnostic)fputs(failure.UTF8String,stdout);
         else { NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"ok":@NO,@"message":failure} format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL]; fwrite(data.bytes,1,data.length,stdout); }
         return 77;
@@ -111,7 +117,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     if(!root) {
         char raw[PATH_MAX], actual[PATH_MAX]; uint32_t size=sizeof(raw); int rc=_NSGetExecutablePath(raw,&size); errno=0;
         char *resolved=rc ? NULL : realpath(raw,actual); int e=errno;
-        rootFailure=[NSString stringWithFormat:@"Insulation startup4 diagnostic root resolution failed\nentry %@\ncurrent %@\nexecutable rc=%d raw=%s resolved=%s errno=%d (%s)\nFixed target was not opened.\n",initial,INHelperIdentity(),rc,rc ? "unavailable" : raw,resolved ? actual : "unavailable",e,strerror(e)];
+        rootFailure=[NSString stringWithFormat:@"Insulation startup5 diagnostic root resolution failed\nentry %@\ncurrent %@\nexecutable rc=%d raw=%s resolved=%s errno=%d (%s)\nFixed target was not opened.\n",initial,INHelperIdentity(),rc,rc ? "unavailable" : raw,resolved ? actual : "unavailable",e,strerror(e)];
     }
     if(diagnostic) { NSString *text=root ? INHelperDiagnose(root,initial)[@"message"] : rootFailure; fputs(text.UTF8String,stdout); return root ? 0 : 78; }
     NSMutableData *input = [NSMutableData data]; uint8_t buffer[8192]; ssize_t n;

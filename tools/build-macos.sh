@@ -10,7 +10,7 @@ fi
 mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
-python3 tests/test_startup_phase1.py
+python3 tests/test_startup_candidate.py
 xcrun clang -Wall -Wextra -Werror tests/test_startup_fileio.c -o out/startup-fileio-test
 out/startup-fileio-test
 xcrun clang -fobjc-arc -fblocks -framework Foundation tests/test_startup_save.m -o out/startup-save-test
@@ -37,12 +37,18 @@ codesign --verify --strict --verbose=2 "out/dylibs/$name.dylib"
 xcrun otool -L "out/dylibs/$name.dylib" | tee out/logs/dependencies.txt
 if xcrun otool -L "out/dylibs/$name.dylib" | /usr/bin/grep -q Preferences.framework; then exit 1; fi
 xcrun nm -gU "out/dylibs/$name.dylib" > out/logs/exports.txt
+xcrun clang -target arm64e-apple-ios14.0 -isysroot "$SDK" -fobjc-arc -fblocks -O2 -Wall -Wextra addon/StartupHelper.m -framework Foundation -o out/insulation-startup-save
+# codesign embeds the same limited platform/no-sandbox entitlements as the existing one-shot tool pattern.
+codesign --force --sign - --timestamp=none --entitlements addon/StartupHelper.entitlements.plist out/insulation-startup-save
+codesign --verify --strict --verbose=2 out/insulation-startup-save
+xcrun otool -hv out/insulation-startup-save > out/logs/helper-header.txt
+codesign -d --entitlements :- out/insulation-startup-save > out/logs/helper-entitlements.plist
 python3 tools/package.py
 python3 tests/test_slim.py
 # tools/verify.py is historical dual-module evidence; replaced by test_a31.py.
 python3 tools/release38.py
 cp -a delivery out/delivery
-tar -cf out/package-tree-signed.tar stage
+tar --format=ustar -cf out/package-tree-signed.tar stage
 # No generated binaries/cache/staging in source. All tests/history retained.
 tar --exclude='./.git' --exclude='./.sdk' --exclude='./out' --exclude='./stage' --exclude='__pycache__' -czf out/insulation-0.1.43.6-cloud-source.tar.gz .
 echo 'CLOUD_COMPILE_COMPLETE; no install or respring performed'

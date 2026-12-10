@@ -1,7 +1,7 @@
 // Included after native backdrop/colors are defined; shares the existing UIKit surface.
 #import "StartupReadOnly.h"
-#import "StartupDescriptions.h"
 #import "StartupSave.h"
+#import "StartupBridge.h"
 @interface INStartupController : UIViewController <UISearchResultsUpdating, UIDocumentPickerDelegate, UITableViewDataSource, UITableViewDelegate>
 @property(strong) UISegmentedControl *categories;
 @property(strong) UISearchController *search;
@@ -22,13 +22,11 @@
 @property(copy) NSDictionary *actualRecords;
 
 @property(strong) NSMutableSet<NSString *> *selectedLabels;
-@property(strong) UILabel *selectionStatus;
 @property(strong) UIStackView *toolbar;
 - (void)importStartup;
 - (void)exportActualStartup;
 - (void)toggleStartupSelection;
 - (void)updateStartupSelection;
-- (void)selectAllStartup;
 - (void)batchDeleteStartup;
 - (void)batchEnableStartup;
 - (void)batchDisableStartup;
@@ -58,6 +56,8 @@
     self.title = @"启动项";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.view.tintColor = INOrange();
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.recordsTable.backgroundColor = UIColor.clearColor;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 56;
     self.labels = @[]; self.filtered = @[];
@@ -66,10 +66,11 @@
     [self.categories addTarget:self action:@selector(categoryChanged) forControlEvents:UIControlEventValueChanged];
     self.search = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.search.searchResultsUpdater = self; self.search.obscuresBackgroundDuringPresentation = NO;
-    self.search.searchBar.placeholder = @"搜索服务 label、作用或禁用后果";
+    self.search.searchBar.placeholder = @"搜索服务 label";
+    self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshStartup)];
-    self.subcategories = [[UISegmentedControl alloc] initWithItems:@[@"禁用", @"启用"]];
+    self.subcategories = [[UISegmentedControl alloc] initWithItems:@[@"已禁用", @"已启用"]];
     self.subcategories.selectedSegmentIndex = 0;
     [self.subcategories addTarget:self action:@selector(subcategoryChanged) forControlEvents:UIControlEventValueChanged];
     self.selectedLabels = [NSMutableSet set];
@@ -77,18 +78,20 @@
     [self.view addSubview:self.fixedHeader]; [self.view addSubview:self.recordsTable];
     [NSLayoutConstraint activateConstraints:@[
         [self.fixedHeader.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.fixedHeader.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.fixedHeader.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.fixedHeader.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.fixedHeader.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.recordsTable.topAnchor constraintEqualToAnchor:self.fixedHeader.bottomAnchor],
-        [self.recordsTable.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.recordsTable.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.recordsTable.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.recordsTable.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.recordsTable.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]]];
     [self refreshStartup];
 }
 - (void)categoryChanged {
     [self cancelStartupSelection];
-    [self.subcategories setTitle:self.categories.selectedSegmentIndex == 0 ? @"禁用" : @"运行中" forSegmentAtIndex:0];
-    [self.subcategories setTitle:self.categories.selectedSegmentIndex == 0 ? @"启用" : @"未运行" forSegmentAtIndex:1];
+    BOOL mounted = self.categories.selectedSegmentIndex == 0;
+    [self.subcategories setTitle:mounted ? @"已禁用" : @"运行中" forSegmentAtIndex:0];
+    [self.subcategories setTitle:mounted ? @"已启用" : @"未运行" forSegmentAtIndex:1];
+    self.subcategories.selectedSegmentIndex = 0;
     [self updateSearchResultsForSearchController:self.search];
 }
 - (void)subcategoryChanged { [self cancelStartupSelection]; [self updateSearchResultsForSearchController:self.search]; }
@@ -99,7 +102,7 @@
         id value = self.actualRecords[key];
         if (CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() && [value boolValue] == (self.subcategories.selectedSegmentIndex == 0)) [visible addObject:key];
     }
-    self.filtered = query.length ? [visible filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *label, NSDictionary *bindings) { return [label rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound || [INStartupDescription(label) rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound; }]] : visible;
+    self.filtered = query.length ? [visible filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *label, NSDictionary *bindings) { return [label rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound; }]] : visible;
     [self.selectedLabels intersectSet:[NSSet setWithArray:self.filtered]];
     [self updateStartupSelection];
     [self.tableView reloadData];
@@ -152,12 +155,12 @@
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"INStartupLabel"];
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"INStartupLabel"];
     cell.backgroundColor = INEntryBackground(); cell.textLabel.textColor = UIColor.labelColor;
-    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor; cell.textLabel.numberOfLines = 0;
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor; cell.textLabel.numberOfLines = 1; cell.textLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     cell.detailTextLabel.numberOfLines = 0; cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleNone; cell.detailTextLabel.text = nil;
     if (self.categories.selectedSegmentIndex != 0) cell.textLabel.text = @"系统服务运行状态尚未接入；不以 true/false 推断进程状态。";
     else if (!self.filtered.count) cell.textLabel.text = self.loading ? @"正在读取…" : (self.labels.count ? @"没有匹配的启动项" : (self.readStatus ?: @"暂无可展示的禁用项"));
-    else { cell.textLabel.text = [NSString stringWithFormat:@"%@%@", self.filtered[path.row], [self.actualRecords[self.filtered[path.row]] boolValue] ? @" · true" : @" · false（非运行状态）"]; cell.detailTextLabel.text = INStartupDescription(self.filtered[path.row]); cell.accessoryType = self.selecting && [self.selectedLabels containsObject:self.filtered[path.row]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone; cell.selectionStyle = self.selecting ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone; }
+    else { cell.textLabel.text = self.filtered[path.row];  cell.accessoryType = self.selecting && [self.selectedLabels containsObject:self.filtered[path.row]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone; cell.selectionStyle = self.selecting ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone; }
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {

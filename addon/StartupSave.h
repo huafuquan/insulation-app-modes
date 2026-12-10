@@ -16,7 +16,7 @@ static BOOL INStartupSave(NSString *path, NSData *expected, NSDictionary *record
     NSData *next = [NSPropertyListSerialization dataWithPropertyList:records format:format options:0 error:&error];
     if (!next || next.length > 8*1024*1024) { if (message) *message = error.localizedDescription ?: @"保存内容超过限制"; return NO; }
     int fd = open(path.fileSystemRepresentation, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) { if (message) *message = [NSString stringWithFormat:@"正常文件写入失败：%s（errno %d）。未调用提权入口，未保存。", strerror(errno), errno]; return NO; }
+    if (fd < 0) { if (message) *message = [NSString stringWithFormat:@"受限保存入口 open 失败：%s（errno %d）。未写目标；请核对 helper 权限/沙箱与挂载。", strerror(errno), errno]; return NO; }
     BOOL result = NO; BOOL locked = flock(fd, LOCK_EX | LOCK_NB) == 0;
     struct stat initial, current;
     if (!locked || fstat(fd, &initial) || !S_ISREG(initial.st_mode) || initial.st_dev != device || initial.st_ino != inode || stat(path.fileSystemRepresentation, &current) || initial.st_dev != current.st_dev || initial.st_ino != current.st_ino || ![INStartupReadFD(fd) isEqual:expected]) {

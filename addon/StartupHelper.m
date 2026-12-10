@@ -1,0 +1,62 @@
+#import <Foundation/Foundation.h>
+#include <mach-o/dyld.h>
+#include <limits.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#import "StartupSave.h"
+
+// One-shot stdin/stdout protocol, no command/path arguments, no network listener.
+// Resolve the installation's current randomized root from our own executable.
+static NSString *INHelperRoot(void) {
+    char raw[PATH_MAX], resolved[PATH_MAX]; uint32_t size = sizeof(raw);
+    if (_NSGetExecutablePath(raw, &size) || !realpath(raw, resolved)) return nil;
+    NSString *executable = @(resolved), *suffix = @"/usr/libexec/insulation-startup-save";
+    if (![executable hasSuffix:suffix]) return nil;
+    NSString *root = [executable substringToIndex:executable.length-suffix.length];
+    if (![root.lastPathComponent hasPrefix:@".jbroot-"] || root.lastPathComponent.length != 24) return nil;
+    return root;
+}
+static NSDictionary *INHelperHandle(NSDictionary *request, NSString *root) {
+    if (![request isKindOfClass:NSDictionary.class] || request.count != 5) return @{ @"ok":@NO, @"message":@"无效请求" };
+    NSData *expected = request[@"expected"]; NSDictionary *updates = request[@"updates"]; NSArray *removals = request[@"removals"];
+    if (![expected isKindOfClass:NSData.class] || expected.length > 8*1024*1024 || ![updates isKindOfClass:NSDictionary.class] || ![removals isKindOfClass:NSArray.class] || ![request[@"device"] isKindOfClass:NSNumber.class] || ![request[@"inode"] isKindOfClass:NSNumber.class]) return @{ @"ok":@NO, @"message":@"无效请求类型" };
+    NSMutableDictionary *records = [[NSPropertyListSerialization propertyListWithData:expected options:NSPropertyListMutableContainers format:NULL error:NULL] mutableCopy];
+    if (![records isKindOfClass:NSMutableDictionary.class]) return @{ @"ok":@NO, @"message":@"无效原始字典" };
+    for (id key in [updates.allKeys arrayByAddingObjectsFromArray:removals]) {
+        if (![key isKindOfClass:NSString.class] || ![key length] || [key length]>1024 || [key rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound) return @{ @"ok":@NO, @"message":@"label 无效" };
+        id old = records[key];
+        if (old && CFGetTypeID((__bridge CFTypeRef)old) != CFBooleanGetTypeID()) return @{ @"ok":@NO, @"message":@"拒绝编辑非布尔键" };
+    }
+    for (id key in updates) if (CFGetTypeID((__bridge CFTypeRef)updates[key]) != CFBooleanGetTypeID()) return @{ @"ok":@NO, @"message":@"值必须为布尔值" };
+    for (id key in removals) [records removeObjectForKey:key];
+    [records addEntriesFromDictionary:updates];
+    // Walk every fixed component without symlinks. Hold directory descriptors through save.
+    int directory = open(root.fileSystemRepresentation, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    for (NSString *component in @[@"mnt", @"var", @"db", @"com.apple.xpc.launchd"]) {
+        int next = directory < 0 ? -1 : openat(directory, component.UTF8String, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        if (directory >= 0) close(directory); directory = next;
+        if (directory < 0) return @{ @"ok":@NO, @"message":@"固定目标父目录不可用或含符号链接；未保存" };
+    }
+    NSString *path = [root stringByAppendingPathComponent:@"mnt/var/db/com.apple.xpc.launchd/disabled.plist"];
+    struct stat parent, namedParent;
+    BOOL parentOK = fstat(directory, &parent)==0 && stat(path.stringByDeletingLastPathComponent.fileSystemRepresentation, &namedParent)==0 && parent.st_dev==namedParent.st_dev && parent.st_ino==namedParent.st_ino && parent.st_uid==0 && !(parent.st_mode & 0022);
+    NSString *message = nil;
+    BOOL ok = parentOK && INStartupSave(path, expected, records, [request[@"device"] unsignedLongLongValue], [request[@"inode"] unsignedLongLongValue], &message);
+    close(directory);
+    return @{ @"ok":@(ok), @"message":message ?: @"目标父目录身份/权限不符合要求；未保存" };
+}
+int main(int argc, char **argv) { @autoreleasepool {
+    (void)argv; alarm(20); umask(0077); struct rlimit core = {0,0}; setrlimit(RLIMIT_CORE, &core);
+    if (argc != 1 || (getuid()!=501 && getuid()!=0) || geteuid()!=0 || setgid(0) || setuid(0)) return 77;
+    clearenv(); setenv("HOME", "/var/root", 1);
+    NSString *root = INHelperRoot(); if (!root) return 78;
+    NSMutableData *input = [NSMutableData data]; uint8_t buffer[8192]; ssize_t n;
+    while ((n=read(STDIN_FILENO,buffer,sizeof(buffer)))>0) { if(input.length+(NSUInteger)n>12*1024*1024) return 65; [input appendBytes:buffer length:(NSUInteger)n]; }
+    if(n<0) return 74;
+    id request = [NSPropertyListSerialization propertyListWithData:input options:0 format:NULL error:NULL];
+    NSDictionary *response = INHelperHandle(request,root);
+    NSData *output = [NSPropertyListSerialization dataWithPropertyList:response format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    const uint8_t *bytes=output.bytes; NSUInteger offset=0;
+    while(offset<output.length) { n=write(STDOUT_FILENO,bytes+offset,output.length-offset); if(n<=0) return 74; offset+=(NSUInteger)n; }
+    return [response[@"ok"] boolValue] ? 0 : 1;
+} }

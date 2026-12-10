@@ -36,7 +36,7 @@
 }
 - (void)promptStartupLabel:(BOOL)remove {
     if (![self beginStartupSnapshot] || ![self startupSnapshotUnchanged]) return;
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:remove ? @"删除键" : @"新增 / 修改键" message:@"输入完整 launchd label。true 表示禁用，false 表示不强制禁用，删除表示移除覆盖；均不是运行状态。风险请先核对服务说明；确认后保存回读；不调用 launchctl。" preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:remove ? @"删除键" : @"新增 / 修改键" message:@"输入完整 launchd label。true 表示禁用，false 表示不强制禁用，删除表示移除覆盖；均不是运行状态。请先自行核对风险；确认后保存回读；不调用 launchctl。" preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.placeholder = @"com.example.service"; f.autocapitalizationType = UITextAutocapitalizationTypeNone; f.autocorrectionType = UITextAutocorrectionTypeNo; }];
     void (^change)(BOOL) = ^(BOOL disabled) {
         NSString *key = [a.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -56,7 +56,7 @@
     for (NSString *key in removals) [self.editSnapshot removeObjectForKey:key];
     [self.editSnapshot addEntriesFromDictionary:updates];
     NSString *message = nil;
-    if (!INStartupSave(self.snapshotPath, self.snapshotOriginal, self.editSnapshot, self.snapshotDevice, self.snapshotInode, &message)) {
+    if (!INStartupPrivilegedSave(self.snapshotPath, self.snapshotOriginal, self.editSnapshot, self.snapshotDevice, self.snapshotInode, &message)) {
         self.editSnapshot = nil; self.snapshotOriginal = nil; self.snapshotPath = nil;
         [self startupNotice:message]; [self refreshStartup]; return NO;
     }

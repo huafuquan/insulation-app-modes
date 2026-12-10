@@ -187,6 +187,23 @@ static void INInstallNativeBackdrop(UITableView *table) {
     table.backgroundView = view;
 }
 
+static UIStackView *INApplicationToolbar(void) {
+    NSMutableArray *buttons = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INOrange() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤";  [buttons addObject:b]; }
+    UIButton *clear = [INBulkButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INOrange(); clear.layer.cornerRadius = 12;
+    [clear setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
+    clear.accessibilityLabel = @"全不选";
+    [clear.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [clear setTitle:@"全不选" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    clear.backgroundColor = [INOrange() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @"清空所有应用模式，不受搜索影响；保留电量和锁屏规则";
+    [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+     [buttons addObject:clear];
+    for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }
+    UIStackView *bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; self.bulk.distribution = UIStackViewDistributionFillEqually; self.bulk.spacing = 6;
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[bulk]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
+    return header;
+}
+
 @interface INCPUAppsController : UITableViewController <UISearchResultsUpdating>
 @property(strong) NSArray<INCPUApp *> *apps;
 @property(strong) NSArray<INCPUApp *> *filtered;
@@ -203,19 +220,9 @@ static void INInstallNativeBackdrop(UITableView *table) {
     [self.tableView registerClass:INCPUAppCell.class forCellReuseIdentifier:@"INCPUApp"];
     self.search = [[UISearchController alloc] initWithSearchResultsController:nil]; self.search.searchResultsUpdater = self; self.search.obscuresBackgroundDuringPresentation = NO; self.search.searchBar.placeholder = @"搜索应用名称或 Bundle ID";
     self.navigationItem.searchController = self.search; self.definesPresentationContext = YES;
-    NSMutableArray *buttons = [NSMutableArray array];
-    for (NSInteger i = 0; i < 3; i++) { UIButton *b = INButton(i, YES); b.backgroundColor = [INOrange() colorWithAlphaComponent:0.12]; b.enabled = NO; b.accessibilityHint = @"对当前读取到的所有应用设置，忽略搜索过滤"; [b addTarget:self action:@selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:b]; }
-    UIButton *clear = [INBulkButton buttonWithType:UIButtonTypeSystem]; clear.tag = 3; clear.tintColor = INOrange(); clear.layer.cornerRadius = 12;
-    [clear setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
-    clear.accessibilityLabel = @"全不选";
-    [clear.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [clear setTitle:@"全不选" forState:UIControlStateNormal]; clear.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    clear.backgroundColor = [INOrange() colorWithAlphaComponent:0.12]; clear.accessibilityHint = @"清空所有应用模式，不受搜索影响；保留电量和锁屏规则";
-    [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [clear addTarget:self action:@selector(clearAllApps:) forControlEvents:UIControlEventTouchUpInside]; [buttons addObject:clear];
-    for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }
-    self.bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; self.bulk.distribution = UIStackViewDistributionFillEqually; self.bulk.spacing = 6;
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[self.bulk]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
+    UIStackView *header = INApplicationToolbar();
+    self.bulk = header.arrangedSubviews.firstObject;
+    for (UIButton *button in self.bulk.arrangedSubviews) [button addTarget:self action:button.tag == 3 ? @selector(clearAllApps:) : @selector(bulkTapped:) forControlEvents:UIControlEventTouchUpInside];
     self.tableView.tableHeaderView = header;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadApps)];
     [self loadApps];

@@ -12,7 +12,7 @@ for name,filt in filters.items():
 control=stage/'DEBIAN'; control.mkdir()
 (control/'control').write_text('''Package: hua.insulationhelper
 Name: Insulation Helper
-Version: 0.1.43.6
+Version: 0.1.43.6+startup1
 Architecture: iphoneos-arm64e
 Maintainer: hua
 Author: hua
@@ -26,4 +26,9 @@ Description: Independent application mode settings for the original Insulation p
 ''')
 with (control/'control').open('a') as f:
  f.write('Installed-Size: '+str(sum((p.stat().st_size+1023)//1024 for p in dest.iterdir()))+'\n')
-print('PASS: independent addon tree, one paired-process loader filter, no vendor binaries or maintainer scripts')
+print('PASS: independent addon tree, one paired-process loader filter, no vendor binaries; restricted setuid helper')
+
+helper=stage/'usr/libexec/insulation-startup-save'
+helper.parent.mkdir(parents=True,exist_ok=True)
+shutil.copy2('out/insulation-startup-save',helper)
+os.chmod(helper,0o4755)

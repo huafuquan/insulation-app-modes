@@ -1,4 +1,4 @@
-name: 0.1.43.6 release arm64e production audit
+name: 0.1.43.6+startup1 restricted save candidate
 on:
   workflow_dispatch:
 permissions:
@@ -13,6 +13,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-0.1.43.6-cloud-delivery
+          name: startup1-cloud-delivery
           path: out/
           retention-days: 30

@@ -1,37 +1,37 @@
 - (UIView *)startupHeader {
-    UIView *container = [UIView new];
-    UIStackView *buttons = [UIStackView new]; buttons.axis = UILayoutConstraintAxisHorizontal; buttons.distribution = UIStackViewDistributionFillEqually; buttons.spacing = 8; self.toolbar = buttons;
+    UIStackView *container = INApplicationToolbar();
+    UIStackView *buttons = container.arrangedSubviews.firstObject; self.toolbar = buttons;
     NSArray *titles = @[@"导入", @"导出", @"增加", @"多选"];
     NSArray *selectors = @[@"importStartup", @"exportActualStartup", @"addStartup", @"toggleStartupSelection"];
     for (NSUInteger i = 0; i < titles.count; i++) {
-        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem]; [button setTitle:titles[i] forState:UIControlStateNormal];
-        button.tintColor = INOrange();
+        UIButton *button = buttons.arrangedSubviews[i];
+        [button setTitle:titles[i] forState:UIControlStateNormal];
+        button.accessibilityLabel = titles[i]; button.accessibilityHint = nil;
         [button setImage:[UIImage systemImageNamed:@[@"square.and.arrow.down", @"square.and.arrow.up", @"plus", @"checkmark.circle"][i]] forState:UIControlStateNormal];
-        button.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
-        button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium]; button.titleLabel.adjustsFontSizeToFitWidth = YES; button.titleLabel.minimumScaleFactor = 0.75;
-        [button addTarget:self action:NSSelectorFromString(selectors[i]) forControlEvents:UIControlEventTouchUpInside]; [buttons addArrangedSubview:button];
+        [button addTarget:self action:NSSelectorFromString(selectors[i]) forControlEvents:UIControlEventTouchUpInside];
     }
     self.recordSummary = [UILabel new]; self.mountSummary = [UILabel new];
     for (UILabel *label in @[self.recordSummary, self.mountSummary]) { label.font = [UIFont systemFontOfSize:12]; label.textColor = UIColor.secondaryLabelColor; label.numberOfLines = 0; }
-    self.selectionStatus = [UILabel new]; self.selectionStatus.font = [UIFont systemFontOfSize:12]; self.selectionStatus.numberOfLines = 2; self.selectionStatus.textColor = UIColor.secondaryLabelColor;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[buttons, self.categories, self.subcategories, self.recordSummary, self.mountSummary, self.selectionStatus]]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 6; stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [container addSubview:stack];
-    [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-16], [stack.topAnchor constraintEqualToAnchor:container.topAnchor constant:6], [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-6], [self.categories.heightAnchor constraintEqualToConstant:32], [buttons.heightAnchor constraintEqualToConstant:40], [self.subcategories.heightAnchor constraintEqualToConstant:32]]];
+    UIStackView *classification = [[UIStackView alloc] initWithArrangedSubviews:@[self.categories, self.subcategories]];
+    classification.distribution = buttons.distribution; classification.spacing = buttons.spacing;
+    [container addArrangedSubview:classification];
+    [container addArrangedSubview:self.recordSummary]; [container addArrangedSubview:self.mountSummary];
     [self updateStartupSelection]; return container;
 }
 - (void)addStartup { [self promptStartupLabel:NO]; }
 - (void)updateStartupSelection {
-    if (self.recordsLoaded) {
+    if (self.categories.selectedSegmentIndex != 0) {
+        self.recordSummary.text = @"总数量 未读取，运行中 未知，未运行 未知";
+    } else if (self.recordsLoaded) {
         NSUInteger disabled = 0, enabled = 0;
         for (id key in self.actualRecords) {
             id value = self.actualRecords[key];
             if ([key isKindOfClass:NSString.class] && [key length] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) { if ([value boolValue]) disabled++; else enabled++; }
         }
-        self.recordSummary.text = [NSString stringWithFormat:@"总数量 %lu 个，禁用 %lu 个，启用 %lu 个", (unsigned long)(disabled + enabled), (unsigned long)disabled, (unsigned long)enabled];
-    } else self.recordSummary.text = @"总数量 未读取，禁用 未知，启用 未知";
+        self.recordSummary.text = [NSString stringWithFormat:@"总数量 %lu 个，已禁用 %lu 个，已启用 %lu 个", (unsigned long)(disabled + enabled), (unsigned long)disabled, (unsigned long)enabled];
+    } else self.recordSummary.text = @"总数量 未读取，已禁用 未知，已启用 未知";
     self.mountSummary.text = [NSString stringWithFormat:@"仅修改启动项挂载文件，请挂载后使用（%@）", self.mountEvidence ?: @"挂载状态未知"];
 
-    self.selectionStatus.text = self.selecting ? [NSString stringWithFormat:@"已选 %lu / 当前筛选 %lu 项；确认后保存并回读", (unsigned long)self.selectedLabels.count, (unsigned long)self.filtered.count] : @"编辑确认后直接保存；配置状态不是运行状态";
     NSArray *titles = self.selecting ? @[@"删除", @"启用", @"禁用", @"取消"] : @[@"导入", @"导出", @"增加", @"多选"];
     NSArray *selectors = self.selecting ? @[@"batchDeleteStartup", @"batchEnableStartup", @"batchDisableStartup", @"cancelStartupSelection"] : @[@"importStartup", @"exportActualStartup", @"addStartup", @"toggleStartupSelection"];
     BOOL modeChanged = self.toolbarSelecting != self.selecting;
@@ -49,7 +49,6 @@
     self.selecting = !self.selecting; [self.selectedLabels removeAllObjects]; [self updateStartupSelection]; [self.tableView reloadData];
 }
 - (void)cancelStartupSelection { self.selecting = NO; [self.selectedLabels removeAllObjects]; [self updateStartupSelection]; [self.tableView reloadData]; }
-- (void)selectAllStartup { if (!self.selecting) return; [self.selectedLabels addObjectsFromArray:self.filtered]; [self updateStartupSelection]; [self.tableView reloadData]; }
 - (void)batchDeleteStartup { [self batchStartupAction:0]; }
 - (void)batchEnableStartup { [self batchStartupAction:1]; }
 - (void)batchDisableStartup { [self batchStartupAction:2]; }

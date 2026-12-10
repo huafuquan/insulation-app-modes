@@ -107,6 +107,7 @@
 - (void)refreshStartup {
     if (self.loading) return;
     [self cancelStartupSelection];
+    self.editSnapshot = nil; self.snapshotOriginal = nil; self.snapshotPath = nil;
     self.recordsLoaded = NO; self.actualRecords = nil; self.mountEvidence = @"挂载状态未知";
     self.loading = YES; self.labels = @[]; self.filtered = @[];
     self.readStatus = @"正在读取…"; self.sourcePath = nil;
@@ -114,7 +115,7 @@
     __weak INStartupController *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *message = nil; NSString *path = INStartupDisabledPath(&message);
-        NSArray *labels = nil; NSDictionary *records = nil; NSUInteger falseCount = 0;
+        NSArray *labels = nil; NSDictionary *records = nil; NSUInteger falseCount = 0; BOOL readable = NO;
         if (path) {
             NSError *error = nil;
             NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:&error];
@@ -122,11 +123,12 @@
             else if ([attributes fileSize] > 8 * 1024 * 1024) message = @"文件超过 8 MiB 读取限制。";
             else {
                 NSData *data = [NSData dataWithContentsOfFile:path options:0 error:&error];
+                readable = data != nil;
                 if (!data) message = [NSString stringWithFormat:@"读取失败：%@", error.localizedDescription ?: @"无权限"];
                 else { labels = INStartupParse(data, &message, &falseCount); if (labels) records = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL]; }
             }
         }
-        NSString *mountEvidence = records ? @"当前已挂载" : @"未挂载（目标文件不可用）";
+        NSString *mountEvidence = readable ? @"当前已挂载" : @"未挂载（目标文件不可用）";
         if (labels) message = [NSString stringWithFormat:@"%lu 项为 true；%lu 项为 false（不代表运行状态）。", (unsigned long)labels.count, (unsigned long)falseCount];
         dispatch_async(dispatch_get_main_queue(), ^{
             INStartupController *controller = weakSelf; if (!controller) return;

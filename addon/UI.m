@@ -199,7 +199,7 @@ static UIStackView *INApplicationToolbar(void) {
     [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
      [buttons addObject:clear];
     for (UIButton *b in buttons) { b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.7; b.titleLabel.numberOfLines = 1; }
-    UIStackView *bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; self.bulk.distribution = UIStackViewDistributionFillEqually; self.bulk.spacing = 6;
+    UIStackView *bulk = [[UIStackView alloc] initWithArrangedSubviews:buttons]; bulk.distribution = UIStackViewDistributionFillEqually; bulk.spacing = 6;
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[bulk]]; header.axis = UILayoutConstraintAxisVertical; header.spacing = 10; header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16); header.layoutMarginsRelativeArrangement = YES;
     return header;
 }

@@ -1,5 +1,6 @@
 // Included after native backdrop/colors are defined; shares the existing UIKit surface.
 #import "StartupReadOnly.h"
+#define IN_STARTUP_CLIENT 1
 #import "StartupSave.h"
 #import "StartupBridge.h"
 @interface INStartupController : UIViewController <UISearchResultsUpdating, UIDocumentPickerDelegate, UITableViewDataSource, UITableViewDelegate>

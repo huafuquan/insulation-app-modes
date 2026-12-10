@@ -7,6 +7,8 @@ static NSData *INStartupReadFD(int fd) {
     NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)st.st_size];
     return INStartupReadBytes(fd, data.mutableBytes, data.length) ? data : nil;
 }
+
+#ifndef IN_STARTUP_CLIENT
 static BOOL INStartupWriteFD(int fd, NSData *data) {
     return INStartupWriteBytes(fd, data.bytes, data.length);
 }
@@ -42,3 +44,5 @@ static BOOL INStartupSave(NSString *path, NSData *expected, NSDictionary *record
     }
     if (locked) flock(fd, LOCK_UN); close(fd); return result;
 }
+
+#endif

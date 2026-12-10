@@ -45,10 +45,13 @@ static NSDictionary *INHelperHandle(NSDictionary *request, NSString *root) {
     close(directory);
     return @{ @"ok":@(ok), @"message":message ?: @"目标父目录身份/权限不符合要求；未保存" };
 }
+#ifndef IN_STARTUP_HELPER_TEST
 int main(int argc, char **argv) { @autoreleasepool {
     (void)argv; alarm(20); umask(0077); struct rlimit core = {0,0}; setrlimit(RLIMIT_CORE, &core);
     if (argc != 1 || (getuid()!=501 && getuid()!=0) || geteuid()!=0 || setgid(0) || setuid(0)) return 77;
-    clearenv(); setenv("HOME", "/var/root", 1);
+    // Darwin has no portable clearenv; replace the process environment with a fixed empty vector.
+    extern char **environ; static char *emptyEnvironment[] = {NULL}; environ = emptyEnvironment;
+    setenv("HOME", "/var/root", 1);
     NSString *root = INHelperRoot(); if (!root) return 78;
     NSMutableData *input = [NSMutableData data]; uint8_t buffer[8192]; ssize_t n;
     while ((n=read(STDIN_FILENO,buffer,sizeof(buffer)))>0) { if(input.length+(NSUInteger)n>12*1024*1024) return 65; [input appendBytes:buffer length:(NSUInteger)n]; }
@@ -60,3 +63,5 @@ int main(int argc, char **argv) { @autoreleasepool {
     while(offset<output.length) { n=write(STDOUT_FILENO,bytes+offset,output.length-offset); if(n<=0) return 74; offset+=(NSUInteger)n; }
     return [response[@"ok"] boolValue] ? 0 : 1;
 } }
+
+#endif

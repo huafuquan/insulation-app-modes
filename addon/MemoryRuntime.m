@@ -33,7 +33,7 @@ static UIWindow *FeedbackWindow(void){
  return best;
 }
 static BOOL ShowFeedback(NSDictionary *event){
- NSAssert(NSThread.isMainThread,@"Feedback must run on main");
+ NSCAssert(NSThread.isMainThread,@"Feedback must run on main");
  uint64_t ticket=[event[@"feedbackID"] unsignedLongLongValue];
  if(!ticket||shownFeedback==ticket||!NotificationsEnabled())return NO;
  UIWindow *w=FeedbackWindow();if(!w)return NO;

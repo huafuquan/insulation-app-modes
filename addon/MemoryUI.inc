@@ -65,7 +65,7 @@ extern void INMemorySetUIVisible(BOOL visible);
 }
 - (void)editMemoryNumber:(UIButton *)sender {
  NSArray *keys=@[@"memoryCooldownMinutes",@"memoryLockMinutes",@"memoryAvailableMB",@"memorySBMB"];
- NSArray *titles=@[@"优化间隔（分钟）",@"锁屏等待（分钟）",@"内存低于（MB）",@"SB高于（MB）"];
+ NSArray *titles=@[@"优化间隔（分钟）",@"锁屏等待（分钟）",@"内存低于（MB）",@"SB  高于（MB）"];
  NSInteger index=sender.tag; NSString *key=keys[index];
  UIAlertController *a=[UIAlertController alertControllerWithTitle:titles[index] message:nil preferredStyle:UIAlertControllerStyleAlert];
  [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.keyboardType=UIKeyboardTypeNumberPad; NSDictionary *p=INCustomCPURead(); id value=p[key]; if(!value&&index<2&&p[index==0?@"memoryCooldown":@"memoryLockSeconds"])value=@(([p[index==0?@"memoryCooldown":@"memoryLockSeconds"] unsignedLongLongValue]+59)/60); f.text=value?[value description]:(index==0?@"1":@"0"); }];
@@ -104,7 +104,7 @@ extern void INMemorySetUIVisible(BOOL visible);
  [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],[stack.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],[stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:18],[stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-18],[cell.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:56]]];[self refreshMemoryStatus];return cell;
  }
  NSInteger row=path.section==2?path.row:path.row+2;
- NSArray *titles=@[@"优化通知",@"优化间隔",@"锁屏等待",@"内存低于",@"SB高于"];
+ NSArray *titles=@[@"优化通知",@"优化间隔",@"锁屏等待",@"内存低于",@"SB  高于"];
  NSArray *units=@[@"（弹窗）",@"（分钟）",@"（分钟）",@"（MB）",@"（MB）"];
  NSArray *keys=@[@"memoryCooldownMinutes",@"memoryLockMinutes",@"memoryAvailableMB",@"memorySBMB"];
  UIFont *font=INRuleTitleFont();

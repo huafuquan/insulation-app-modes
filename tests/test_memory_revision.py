@@ -11,7 +11,7 @@ assert 'initWithArrangedSubviews:@[self.memoryProgress,self.memoryResult]' in u
 assert 'cell.backgroundColor=UIColor.clearColor' in u
 assert '轻度优化' in u and '深度优化' in u and 'SB优化' in u
 assert 'UISemanticContentAttributeForceLeftToRight' in u
-assert '@"优化通知",@"优化间隔",@"锁屏等待",@"内存低于",@"SB高于"' in u
+assert '@"优化通知",@"优化间隔",@"锁屏等待",@"内存低于",@"SB  高于"' in u
 assert '@"（弹窗）",@"（分钟）",@"（分钟）",@"（MB）",@"（MB）"' in u
 assert 'titleWidth' in u and 'unitWidth' in u
 assert 'label.titleLabel.minimumScaleFactor=.65' not in u

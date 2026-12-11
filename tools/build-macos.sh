@@ -11,7 +11,7 @@ mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
 plutil -p "$SDK/SDKSettings.plist"
-for test in memory memory_revision memory_claim slim slim_wifi_differential a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
+for test in memory memory_revision memory_claim memory_copy slim slim_wifi_differential a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
  python3 "tests/test_$test.py"
 done
 # Historical a20 suite superseded by exact a30 production harness.

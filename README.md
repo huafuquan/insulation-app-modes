@@ -1,7 +1,10 @@
-# Insulation appmode20
+# Insulation Helper 0.1.44
 
-Based on the delivered appmode19 Mac source archive. Target: iPhone15,3, iOS16.2, RootHide; arm64e only, not generic arm64. Two home entry buttons have no scale animation: single haptic and immediate navigation. Their dynamic background reproduces the vendor unselected CPU tile color; symbols are calibrated by actual visible alpha height, independently, rather than equal point size. Other button feedback, original secondary backdrops, CPU policies, Observer and helper protocol remain unchanged.
+Formal release based on a39 commit 274e404d16260c8904456c5cab5f079290d98027.
+Target: iPhone15,3, iOS16.2, RootHide, thin arm64e only. Package ID remains hua.insulationhelper. Requires original com.doimty.insulation package.
 
-Build on the authorized Mac with `bash tools/build-macos.sh` (SDK and DM paths may be overridden). The build runs current tests, preserves historical discovery output, compiles arm64e with the a19 target ABI, strips local symbols only, ad-hoc signs, verifies, and packages. No cloud, device installation or respring is performed. All historical tests remain intact; current_a20_suite.py selects unchanged historical assertions, while test_a20.py supersedes obsolete entry visual expectations. Static and Mac-host tests do not prove real-device trust registration or visual appearance.
+All a39 runtime features and orientation branches are retained. Only the existing Helper settings group gains a version footer. No battery reset or diagnostic feature, configuration, resource, daemon or dependency is added. No safe runtime dead-code deletion was established; this release normalizes versioning, delivery naming and production checks, not measured CPU optimization.
 
-The main package reduction is removal of the arm64 slice plus local symbol stripping; runtime source is slightly larger, not 30% smaller. See A20-CHANGES.md and delivery audit for exact evidence and metrics.
+Run bash tools/build-macos.sh on authorized macOS. Exact production regression gates are mandatory; historical discovery remains evidence, not an all-tests-pass claim. Apple clang, strip and ad-hoc strict codesign checks do not prove real-device loading or appearance. Locked WiFi event delivery/permissions and portrait/landscape device acceptance remain unverified. CPU reduction has not been measured. No installation, respring, or source-repository publication is performed by the build.
+
+Runtime deb contains exactly InsulationHelper.dylib and its process filter. Tests, history, research, vendor reference and reports stay outside runtime payload. Previous archives remain unchanged.

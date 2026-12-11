@@ -1,0 +1,18 @@
+{
+  "UnifiedStore.h": "bdf8844ea7ccdc41b84f8d4f4b07e56d33376293cc5bda0835a592ccde130531",
+  "BatteryCycle.h": "5e8119bb46c257523b8d154477a4bce2382a9a2fef4d4ba948a08272ed18a5e1",
+  "LPMAutoLock.m": "5d96a8c6a8cd424ca577e55c37ee39a2565e8129783ad53d66e3e28b45bf7bda",
+  "BatteryChartColor.m": "f7ad95e346afb19f0d7ab0844a3fdd1909cabb072586310ad279f258cbf845d4",
+  "LPMRefresh.m": "ac7c8bb409acdaf3e567b4c7cf62e0988d179815c74703b3217e73a548ffaf39",
+  "SettingsLPMSync.h": "20c52bbe3129b454c78ef4f889963fc9da88fbd4147c065d70c5b1e639236a44",
+  "Observer.mm": "a4372f6ca61c22a16f9ae709051e7abd4d2e29b90467c6d8a24b1b15b8defbde",
+  "LPMVisual.m": "1d78720bd8303ef07f30a09e741181fd4151d343bfe2947664c6d3ce81e1028f",
+  "CustomCPUPreferences.h": "a8a4d3fe45317d8774632fe0b5840bb3feec37207b9b53d8c52032aedaded276",
+  "BatteryManual.h": "237b3d9bacc7492203e5f32ef8a1bdc96dab2b37b3df61cd70e3d6045dcc5bf8",
+  "LPMPolicy.h": "b38152344f9f18ae464c9df796512bfbd27758f12a3cadd730957ee049e3c338",
+  "ManualCC.h": "560aa04e5bfee78f6314219086256712ca8f5a7019839f9c68177aa7616231d4",
+  "UI.m": "b9c9546b0c86f1cdb734fe24bfc908adea9b72d8685794f7ba0a5265e9ffde7b",
+  "ManualIntent.h": "4db70462c9f359f16145d4a9bc5d64b57161131312b4c1c66a4d94cd4bdd8277",
+  "GlobalPolicy.h": "7022ec4ea78f4de4e77c6e2cd11e22b85df893a297083fc8053c3e1af1441db4",
+  "Entry.m": "ee1c82df9ae8fe802ea29a03edad6f0b34e2784c1bac48885413e7d348854274"
+}

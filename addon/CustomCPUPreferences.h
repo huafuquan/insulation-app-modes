@@ -1,3 +1,4 @@
+#import "UnifiedStore.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -20,22 +21,14 @@ static inline NSString *INCustomCPUPlistPath(void) {
         if (mapped.length) path = mapped;
     }
     // Separate storage: the original whole-file writer can never erase custom keys.
-    return [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"com.doimty.insulation-customcpu.plist"];
+    return [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"hua.insulationhelper.plist"];
 }
 static inline NSDictionary *INCustomCPURead(void) {
-    id value = [NSDictionary dictionaryWithContentsOfFile:INCustomCPUPlistPath()];
-    return [value isKindOfClass:NSDictionary.class] ? value : @{};
+    return INStoreRead([INCustomCPUPlistPath() stringByDeletingLastPathComponent]) ?: @{};
 }
 static inline BOOL INCustomCPUValidMode(id mode) {
     return [mode isKindOfClass:NSString.class] &&
         [@[@"off", @"lowPower", @"fullPower"] containsObject:mode];
-}
-static inline NSString *INCustomCPUEffectiveOverride(NSDictionary *prefs, NSString *bundleID) {
-    if (![prefs[INCustomCPUEnabledKey] respondsToSelector:@selector(boolValue)] ||
-        ![prefs[INCustomCPUEnabledKey] boolValue] || !bundleID.length) return nil;
-    id modes = prefs[INCustomCPUModesKey];
-    id mode = [modes isKindOfClass:NSDictionary.class] ? modes[bundleID] : nil;
-    return INCustomCPUValidMode(mode) ? mode : nil;
 }
 // Optional modes: absence means disabled; off remains an explicit valid selection.
 static NSString * const INChargingDefaultKey = @"chargingRestoreDefault";
@@ -50,9 +43,6 @@ static inline NSInteger INRuleThreshold(NSDictionary *prefs, NSString *key) {
     if (![n isKindOfClass:NSNumber.class]) return 0;
     double d = [n doubleValue];
     return isfinite(d) && d >= 0 && d <= 100 && floor(d) == d ? (NSInteger)d : 0;
-}
-static inline NSInteger INBatteryThreshold(NSDictionary *prefs) {
-    return INRuleThreshold(prefs, INBatteryThresholdKey);
 }
 // Policy branch only. Never changes or masks the user's master switch.
 static inline BOOL INChargingRestoresDefault(NSDictionary *prefs, UIDeviceBatteryState state) {
@@ -72,10 +62,10 @@ static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL co
     NSInteger low = INRuleThreshold(prefs, INLowBatteryThresholdKey);
     id lowMode = prefs[INLowBatteryModeKey];
     if (low > 0 && !skipLow && known && level < (float)low / 100.0f && INCustomCPUValidMode(lowMode)) return lowMode;
-    NSInteger threshold = INBatteryThreshold(prefs);
+    NSInteger threshold = INRuleThreshold(prefs, INBatteryThresholdKey);
     id mode = prefs[INBatteryModeKey];
     // Strict high interval in UIDevice's float domain; equality falls through.
-    BOOL meets = isfinite(level) && level >= 0 && level <= 1 && level > (float)threshold / 100.0f;
+    BOOL meets = known && level > (float)threshold / 100.0f;
     if (threshold > 0 && !skipHigh && meets && INCustomCPUValidMode(mode)) return mode;
     return nil;
 }
@@ -83,17 +73,8 @@ static inline NSString *INRuleOverride(NSDictionary *prefs, BOOL locked, BOOL co
 // with a cached dictionary. Observer owns its separate default-state file. Original
 // global CPU/display writers continue using insulation-prefs.plist without interference.
 static inline BOOL INCustomCPUUpdate(void (^mutation)(NSMutableDictionary *)) {
-    @synchronized(NSProcessInfo.processInfo) {
-        NSString *path = INCustomCPUPlistPath();
-        NSData *data = [NSData dataWithContentsOfFile:path];
-        id disk = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListMutableContainers format:NULL error:NULL] : nil;
-        // Never overwrite an unreadable or malformed existing file with an empty dictionary.
-        if (data && ![disk isKindOfClass:NSDictionary.class]) return NO;
-        if (!data && [[NSFileManager defaultManager] fileExistsAtPath:path]) return NO;
-        NSMutableDictionary *merged = disk ? [disk mutableCopy] : [NSMutableDictionary dictionary];
-        mutation(merged);
-        if (![merged writeToFile:path atomically:YES]) return NO;
-        notify_post(INCustomCPUNotification);
-        return YES;
-    }
+    BOOL changed=NO;
+    BOOL ok=INStoreTransactionChanged([INCustomCPUPlistPath() stringByDeletingLastPathComponent],mutation,&changed);
+    if(ok && changed)notify_post(INCustomCPUNotification);
+    return ok;
 }

@@ -67,14 +67,29 @@ static BOOL ShowFeedback(NSDictionary *event){
  // Root-controller coordinates rotate with its scene; a UIWindow subview does not.
  UIView *host=w.rootViewController.view;if(!host.window)return NO;
  if(!ClaimFeedback(ticket))return NO;
- [activeFeedbackToast removeFromSuperview];
+ // Retire the old instance before cancelling animations; stale callbacks cannot own the new toast.
+ UIVisualEffectView *previous=activeFeedbackToast;activeFeedbackToast=nil;
+ [previous.layer removeAllAnimations];[previous removeFromSuperview];
  UINotificationFeedbackGenerator *h=[UINotificationFeedbackGenerator new];[h notificationOccurred:[event[@"feedbackError"] boolValue]?UINotificationFeedbackTypeError:UINotificationFeedbackTypeSuccess];
  UIVisualEffectView *toast=[[INMemoryFeedbackCapsule alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
  toast.userInteractionEnabled=NO;toast.layer.cornerRadius=12;toast.clipsToBounds=YES;toast.translatesAutoresizingMaskIntoConstraints=NO;
  UILabel *l=[UILabel new];l.text=event[@"feedbackMessage"];l.font=[UIFont systemFontOfSize:13 weight:UIFontWeightMedium];l.textColor=UIColor.labelColor;l.numberOfLines=2;l.textAlignment=NSTextAlignmentCenter;l.translatesAutoresizingMaskIntoConstraints=NO;
  [toast.contentView addSubview:l];[host addSubview:toast];[host bringSubviewToFront:toast];activeFeedbackToast=toast;
  [NSLayoutConstraint activateConstraints:@[[toast.centerXAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.centerXAnchor],[toast.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:8],[toast.widthAnchor constraintLessThanOrEqualToAnchor:host.safeAreaLayoutGuide.widthAnchor constant:-32],[toast.widthAnchor constraintLessThanOrEqualToConstant:320],[l.leadingAnchor constraintEqualToAnchor:toast.contentView.leadingAnchor constant:20],[l.trailingAnchor constraintEqualToAnchor:toast.contentView.trailingAnchor constant:-20],[l.topAnchor constraintEqualToAnchor:toast.contentView.topAnchor constant:9],[l.bottomAnchor constraintEqualToAnchor:toast.contentView.bottomAnchor constant:-9]]];
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{[toast removeFromSuperview];if(activeFeedbackToast==toast)activeFeedbackToast=nil;});return YES;
+ // Layout once before animating; rotation only updates constraints, never replays entry.
+ [host layoutIfNeeded];
+ BOOL reduceMotion=UIAccessibilityIsReduceMotionEnabled();
+ toast.alpha=0;toast.transform=reduceMotion?CGAffineTransformIdentity:CGAffineTransformMakeScale(.88,.88);
+ [UIView animateWithDuration:.20 delay:0 options:UIViewAnimationOptionCurveEaseOut|UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{toast.alpha=1;toast.transform=CGAffineTransformIdentity;} completion:nil];
+ // Preserve the existing three-second dismissal deadline, independent of entry completion.
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  if(activeFeedbackToast!=toast)return;
+  BOOL reduceMotionNow=UIAccessibilityIsReduceMotionEnabled();
+  [UIView animateWithDuration:.16 delay:0 options:UIViewAnimationOptionCurveEaseIn|UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{toast.alpha=0;toast.transform=reduceMotionNow?CGAffineTransformIdentity:CGAffineTransformMakeScale(.9,.9);} completion:^(BOOL finished){
+   (void)finished;if(activeFeedbackToast!=toast)return;
+   activeFeedbackToast=nil;[toast removeFromSuperview];
+  }];
+ });return YES;
 }
 static void Feedback(NSString *message,BOOL error){
  if(!NotificationsEnabled())return;

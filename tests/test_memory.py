@@ -7,7 +7,7 @@ assert 'NSUInteger fresh=mask&~thresholdLatched;thresholdLatched=mask;Admit(fres
 assert 'BOOL needed=subscribers||thresholds;' in s
 assert 'if(mbusy){__atomic_add_fetch(&generation' in s
 assert 'ticket!=__atomic_load_n' in s and 'ticket!=lockGeneration' in s
-assert 'lastEnd=Now()' in s and 'lastEnd<cooldown' in s
+assert 'lastEnd=Now()' in s and 'INMemoryCanAdmit((unsigned)mask,mbusy,manual,lastEnd,Now(),cooldown)' in s
 assert 'for(NSUInteger i=0;i<3;i++)' in s
 assert 'S_ISUID' in s and 'sb.st_uid!=0' in s and 'sb.st_mode&0022' in s
 assert 'char *env[]={"PATH=/usr/bin:/bin",NULL}' in s

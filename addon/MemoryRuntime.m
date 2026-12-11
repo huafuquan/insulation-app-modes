@@ -1,4 +1,5 @@
 #import "CustomCPUPreferences.h"
+#import "memory/AdmissionPolicy.h"
 #import <mach/mach.h>
 #import <malloc/malloc.h>
 #import <spawn.h>
@@ -15,20 +16,69 @@ static uint64_t Minutes(NSDictionary *p,NSString *key,NSString *old,uint64_t def
 static NSString *Root(void){Dl_info info={0};if(!dladdr((void *)&Root,&info)||!info.dli_fname)return nil;NSString *p=@(info.dli_fname);for(int i=0;i<4;i++)p=[p stringByDeletingLastPathComponent];return p;}
 static NSString *StatePath(void){return [[INCustomCPUPlistPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"hua.insulationhelper.memory-status.plist"];}
 static void Publish(NSDictionary *add){NSMutableDictionary *n=[ms mutableCopy]?:[NSMutableDictionary new];[n addEntriesFromDictionary:add];ms=[n copy];[ms writeToFile:StatePath() atomically:YES];notify_post(statusName);}
-static NSDictionary *Metrics(void){NSMutableDictionary *d=[NSMutableDictionary new];vm_statistics64_data_t v={0};mach_msg_type_number_t count=HOST_VM_INFO64_COUNT;vm_size_t page=0;mach_port_t host=mach_host_self();if(!host_page_size(host,&page)&&!host_statistics64(host,HOST_VM_INFO64,(host_info64_t)&v,&count))d[@"availableBytes"]=@(((uint64_t)v.free_count+v.inactive_count)*page);mach_port_deallocate(mach_task_self(),host);task_vm_info_data_t task={0};count=TASK_VM_INFO_COUNT;if(!task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&task,&count))d[@"sbPhysBytes"]=@(task.phys_footprint);return d;}
+static NSDictionary *Metrics(void){NSMutableDictionary *d=[NSMutableDictionary new];vm_statistics64_data_t v={0};mach_msg_type_number_t count=HOST_VM_INFO64_COUNT;vm_size_t page=0;mach_port_t host=mach_host_self();if(!host_page_size(host,&page)&&!host_statistics64(host,HOST_VM_INFO64,(host_info64_t)&v,&count))d[@"availableBytes"]=@((uint64_t)v.free_count*page);mach_port_deallocate(mach_task_self(),host);task_vm_info_data_t task={0};count=TASK_VM_INFO_COUNT;if(!task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&task,&count))d[@"sbPhysBytes"]=@(task.phys_footprint);return d;}
 static void Sample(void){NSMutableDictionary *n=[ms mutableCopy]?:[NSMutableDictionary new];[n removeObjectForKey:@"availableBytes"];[n removeObjectForKey:@"sbPhysBytes"];[n addEntriesFromDictionary:Metrics()];ms=n;Publish(@{});}
-static void Feedback(NSString *message,BOOL error){id notify=INCustomCPURead()[@"memoryNotify"];if(notify&&![notify boolValue])return;dispatch_async(dispatch_get_main_queue(),^{UIWindow *w=nil;for(UIWindow *candidate in UIApplication.sharedApplication.windows)if(!candidate.hidden&&candidate.windowLevel==UIWindowLevelNormal){w=candidate;break;}if(!w)return;UINotificationFeedbackGenerator *h=[UINotificationFeedbackGenerator new];[h notificationOccurred:error?UINotificationFeedbackTypeError:UINotificationFeedbackTypeSuccess];UIVisualEffectView *toast=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];toast.layer.cornerRadius=16;toast.clipsToBounds=YES;toast.translatesAutoresizingMaskIntoConstraints=NO;UILabel *l=[UILabel new];l.text=message;l.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];l.textColor=UIColor.labelColor;l.numberOfLines=0;l.textAlignment=NSTextAlignmentCenter;l.translatesAutoresizingMaskIntoConstraints=NO;[toast.contentView addSubview:l];[w addSubview:toast];[NSLayoutConstraint activateConstraints:@[[toast.centerXAnchor constraintEqualToAnchor:w.safeAreaLayoutGuide.centerXAnchor],[toast.bottomAnchor constraintEqualToAnchor:w.safeAreaLayoutGuide.bottomAnchor constant:-28],[toast.widthAnchor constraintLessThanOrEqualToAnchor:w.safeAreaLayoutGuide.widthAnchor constant:-40],[l.leadingAnchor constraintEqualToAnchor:toast.contentView.leadingAnchor constant:18],[l.trailingAnchor constraintEqualToAnchor:toast.contentView.trailingAnchor constant:-18],[l.topAnchor constraintEqualToAnchor:toast.contentView.topAnchor constant:14],[l.bottomAnchor constraintEqualToAnchor:toast.contentView.bottomAnchor constant:-14]]];dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{[toast removeFromSuperview];});});}
+// Render in the process owning the foreground UI. Never create a private overlay window.
+static const char *feedbackName="hua.insulationhelper.memory.feedback";
+static const char *feedbackAckName="hua.insulationhelper.memory.feedback.ack";
+static uint64_t shownFeedback;
+static BOOL NotificationsEnabled(void){id n=INCustomCPURead()[@"memoryNotify"];return !n||[n boolValue];}
+static UIWindow *FeedbackWindow(void){
+ UIApplication *app=UIApplication.sharedApplication;
+ NSMutableArray<UIWindow *> *windows=[NSMutableArray new];
+ if(@available(iOS 13.0,*)){for(UIScene *scene in app.connectedScenes)if([scene isKindOfClass:UIWindowScene.class]&&scene.activationState==UISceneActivationStateForegroundActive)[windows addObjectsFromArray:((UIWindowScene *)scene).windows];}
+ if(!windows.count)[windows addObjectsFromArray:app.windows];
+ UIWindow *best=nil;
+ for(UIWindow *w in windows){if(w.hidden||w.alpha<=0||w.windowLevel!=UIWindowLevelNormal||!w.rootViewController)continue;if(!best||w.isKeyWindow)best=w;}
+ return best;
+}
+static BOOL ShowFeedback(NSDictionary *event){
+ NSAssert(NSThread.isMainThread,@"Feedback must run on main");
+ uint64_t ticket=[event[@"feedbackID"] unsignedLongLongValue];
+ if(!ticket||shownFeedback==ticket||!NotificationsEnabled())return NO;
+ UIWindow *w=FeedbackWindow();if(!w)return NO;
+ shownFeedback=ticket;
+ UINotificationFeedbackGenerator *h=[UINotificationFeedbackGenerator new];[h notificationOccurred:[event[@"feedbackError"] boolValue]?UINotificationFeedbackTypeError:UINotificationFeedbackTypeSuccess];
+ UIVisualEffectView *toast=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+ toast.userInteractionEnabled=NO;toast.layer.cornerRadius=16;toast.clipsToBounds=YES;toast.translatesAutoresizingMaskIntoConstraints=NO;
+ UILabel *l=[UILabel new];l.text=event[@"feedbackMessage"];l.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];l.textColor=UIColor.labelColor;l.numberOfLines=0;l.textAlignment=NSTextAlignmentCenter;l.translatesAutoresizingMaskIntoConstraints=NO;
+ [toast.contentView addSubview:l];[w addSubview:toast];[w bringSubviewToFront:toast];
+ [NSLayoutConstraint activateConstraints:@[[toast.centerXAnchor constraintEqualToAnchor:w.safeAreaLayoutGuide.centerXAnchor],[toast.bottomAnchor constraintEqualToAnchor:w.safeAreaLayoutGuide.bottomAnchor constant:-28],[toast.widthAnchor constraintLessThanOrEqualToAnchor:w.safeAreaLayoutGuide.widthAnchor constant:-40],[l.leadingAnchor constraintEqualToAnchor:toast.contentView.leadingAnchor constant:18],[l.trailingAnchor constraintEqualToAnchor:toast.contentView.trailingAnchor constant:-18],[l.topAnchor constraintEqualToAnchor:toast.contentView.topAnchor constant:14],[l.bottomAnchor constraintEqualToAnchor:toast.contentView.bottomAnchor constant:-14]]];
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{[toast removeFromSuperview];});return YES;
+}
+static void Feedback(NSString *message,BOOL error){
+ if(!NotificationsEnabled())return;
+ uint64_t ticket=(uint64_t)(Now()*1e9);
+ NSDictionary *event=@{@"feedbackID":@(ticket),@"feedbackMessage":message,@"feedbackError":@(error)};
+ Publish(event);notify_post(feedbackName);
+ // Preferences acknowledges only after rendering; otherwise SpringBoard owns the single result.
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+ int token=-1;uint64_t acknowledged=0;
+ if(notify_register_check(feedbackAckName,&token)==NOTIFY_STATUS_OK){notify_get_state(token,&acknowledged);notify_cancel(token);}
+ if(acknowledged!=ticket)ShowFeedback(event);
+ });
+}
 static void Admit(NSUInteger mask,BOOL manual);
 static void Reconfigure(void);
 static void Run(NSUInteger mask,BOOL manual){NSDictionary *before=Metrics();__block BOOL failed=NO;uint64_t ticket=generation;NSUInteger stages=__builtin_popcount((unsigned)mask);dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{NSUInteger stage=0;for(NSUInteger i=0;i<3;i++){if(!(mask&(1u<<i)))continue;if(ticket!=__atomic_load_n(&generation,__ATOMIC_RELAXED)){failed=YES;break;}NSString *helper=[Root() stringByAppendingPathComponent:@"usr/libexec/insulation-memory-worker"];struct stat sb={0};if(!helper||lstat(helper.fileSystemRepresentation,&sb)||!S_ISREG(sb.st_mode)||sb.st_uid!=0||(sb.st_mode&0022)||!(sb.st_mode&S_ISUID)){failed=YES;break;}int fds[2];if(pipe(fds)){failed=YES;break;}posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_adddup2(&actions,fds[1],STDOUT_FILENO);posix_spawn_file_actions_addclose(&actions,fds[0]);posix_spawn_file_actions_addclose(&actions,fds[1]);const char *mode=i==0?"normal":i==1?"deep":"sb";char *args[]={(char *)helper.fileSystemRepresentation,(char *)mode,NULL};char *env[]={"PATH=/usr/bin:/bin",NULL};pid_t pid=0;int error=posix_spawn(&pid,args[0],&actions,NULL,args,env);posix_spawn_file_actions_destroy(&actions);close(fds[1]);if(error){close(fds[0]);failed=YES;break;}dispatch_sync(mq,^{child=pid;if(ticket!=generation)kill(pid,SIGTERM);});FILE *stream=fdopen(fds[0],"r");if(stream){char *line=NULL;size_t length=0;while(getline(&line,&length,stream)>0){NSData *data=[NSData dataWithBytes:line length:strlen(line)];NSDictionary *json=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];if([json isKindOfClass:NSDictionary.class]&&json[@"outcome"]){NSDictionary *record=[json copy];dispatch_async(mq,^{Publish(@{@"lastWorkerResult":record});});}if([json isKindOfClass:NSDictionary.class]&&[json[@"event"] isEqual:@"progress"]){double progress=(stage+MIN(.99,MAX(0,[json[@"progress"] doubleValue])))/stages;dispatch_async(mq,^{if(ticket==generation)Publish(@{@"progress":@(progress)});});}}free(line);fclose(stream);}else close(fds[0]);int result=0;pid_t waited;do{waited=waitpid(pid,&result,0);}while(waited<0&&errno==EINTR);if(waited<0)failed=YES;dispatch_sync(mq,^{child=0;});if(!WIFEXITED(result)||WEXITSTATUS(result)!=0)failed=YES;stage++;if(failed)break;}
  dispatch_async(mq,^{mbusy=NO;lastEnd=Now();Sample();Publish(@{@"busy":@NO,@"manual":@NO,@"progress":@0});NSNumber *a=before[@"availableBytes"],*b=ms[@"availableBytes"];NSString *result=a&&b?[NSString stringWithFormat:@"%@：剩余内存变化 %+.1f MB",failed?@"优化未完整完成":@"优化完成",(b.doubleValue-a.doubleValue)/1048576.0]:@"优化结束，内存指标不可用";Feedback(result,failed);Reconfigure();});});(void)manual;}
-static void Admit(NSUInteger mask,BOOL manual){mask&=7;if(!mask||mbusy)return;NSDictionary *p=INCustomCPURead();double cooldown=Minutes(p,@"memoryCooldownMinutes",@"memoryCooldown",1)*60.0;if(lastEnd>0&&Now()-lastEnd<cooldown){if(manual)Feedback(@"优化间隔尚未结束",YES);return;}mbusy=YES;__atomic_add_fetch(&generation,1,__ATOMIC_RELAXED);Publish(@{@"busy":@YES,@"manual":@(manual),@"progress":@0});Run(mask,manual);}
+static void Admit(NSUInteger mask,BOOL manual){mask&=7;if(!mask||mbusy)return;NSDictionary *p=INCustomCPURead();double cooldown=Minutes(p,@"memoryCooldownMinutes",@"memoryCooldown",1)*60.0;if(!INMemoryCanAdmit((unsigned)mask,mbusy,manual,lastEnd,Now(),cooldown))return;mbusy=YES;__atomic_add_fetch(&generation,1,__ATOMIC_RELAXED);Publish(@{@"busy":@YES,@"manual":@(manual),@"progress":@0});Run(mask,manual);}
 static void Tick(void){if(mbusy)return;Sample();NSDictionary *p=INCustomCPURead();NSUInteger mask=0;uint64_t available=Number(p,@"memoryAvailableMB",0),sb=Number(p,@"memorySBMB",0);if(available&&ms[@"availableBytes"]&&[ms[@"availableBytes"] unsignedLongLongValue]<available*1048576ULL)mask|=Number(p,@"memoryAvailableMask",0)&7;if(sb&&ms[@"sbPhysBytes"]&&[ms[@"sbPhysBytes"] unsignedLongLongValue]>sb*1048576ULL)mask|=Number(p,@"memorySBMask",0)&7;NSUInteger fresh=mask&~thresholdLatched;thresholdLatched=mask;Admit(fresh,NO);}
 static void Reconfigure(void){NSDictionary *p=INCustomCPURead();BOOL thresholds=(Number(p,@"memoryAvailableMB",0)&&(Number(p,@"memoryAvailableMask",0)&7))||(Number(p,@"memorySBMB",0)&&(Number(p,@"memorySBMask",0)&7));BOOL needed=subscribers||thresholds;if(sampler){dispatch_source_cancel(sampler);sampler=nil;}if(needed){sampler=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,mq);uint64_t seconds=subscribers?5:15;dispatch_source_set_timer(sampler,dispatch_time(DISPATCH_TIME_NOW,seconds*NSEC_PER_SEC),seconds*NSEC_PER_SEC,NSEC_PER_SEC);dispatch_source_set_event_handler(sampler,^{Tick();});dispatch_resume(sampler);} }
 void INMemoryRequest(NSUInteger mask){if(mask<1||mask>7)return;int t=-1;if(notify_register_check("hua.insulationhelper.memory.manual",&t)==NOTIFY_STATUS_OK){notify_set_state(t,mask);notify_post("hua.insulationhelper.memory.manual");notify_cancel(t);}}
 NSDictionary *INMemoryStatus(void){NSDictionary *d=[NSDictionary dictionaryWithContentsOfFile:StatePath()];return [d isKindOfClass:NSDictionary.class]?d:@{};}
 void INMemorySetUIVisible(BOOL visible){mvisible=visible;notify_post(visible?"hua.insulationhelper.memory.ui.open":"hua.insulationhelper.memory.ui.close");}
-__attribute__((constructor)) static void InstallMemory(void){@autoreleasepool{BOOL spring=[NSProcessInfo.processInfo.processName isEqual:@"SpringBoard"];if(!spring){if([NSProcessInfo.processInfo.processName isEqual:@"Preferences"])notify_register_dispatch(statusName,&st,dispatch_get_main_queue(),^(int token){(void)token;if(mvisible)[[NSNotificationCenter defaultCenter] postNotificationName:@"INMemoryStatusChanged" object:nil];});return;}mq=dispatch_queue_create("hua.insulationhelper.memory",DISPATCH_QUEUE_SERIAL);ms=@{};
+__attribute__((constructor)) static void InstallMemory(void){@autoreleasepool{BOOL spring=[NSProcessInfo.processInfo.processName isEqual:@"SpringBoard"];if(!spring){if([NSProcessInfo.processInfo.processName isEqual:@"Preferences"]){
+ notify_register_dispatch(statusName,&st,dispatch_get_main_queue(),^(int token){(void)token;if(mvisible)[[NSNotificationCenter defaultCenter] postNotificationName:@"INMemoryStatusChanged" object:nil];});
+ static int feedbackToken=-1;
+ notify_register_dispatch(feedbackName,&feedbackToken,dispatch_get_main_queue(),^(int t){(void)t;
+ if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+ NSDictionary *event=INMemoryStatus();
+ // Ignore stale/coalesced results; no launch-time replay.
+ uint64_t ticket=[event[@"feedbackID"] unsignedLongLongValue],now=(uint64_t)(Now()*1e9);
+ if(!ticket||now<ticket||now-ticket>300*NSEC_PER_MSEC)return;
+ if(ShowFeedback(event)){int ack=-1;if(notify_register_check(feedbackAckName,&ack)==NOTIFY_STATUS_OK){notify_set_state(ack,ticket);notify_cancel(ack);}}
+ });}return;}mq=dispatch_queue_create("hua.insulationhelper.memory",DISPATCH_QUEUE_SERIAL);ms=@{};
  static int manual=-1,lock=-1,prefs=-1,open=-1,closeToken=-1,phase=-1,final=-1,ack=-1,finalAck=-1;
  notify_register_check("hua.insulationhelper.memory.sb.ack",&ack);notify_register_check("hua.insulationhelper.memory.sb.final.ack",&finalAck);
  void(^cache)(BOOL,int)=^(BOOL initial,int token){dispatch_async(dispatch_get_main_queue(),^{@try{if(initial)[NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];[NSURLCache.sharedURLCache removeAllCachedResponses];int(*releaseSQLite)(int)=dlsym(RTLD_DEFAULT,"sqlite3_release_memory");if(releaseSQLite)releaseSQLite(INT_MAX);malloc_zone_pressure_relief(NULL,0);notify_set_state(token,(uint64_t)(Now()*1e9));}@catch(NSException *e){(void)e;}});};

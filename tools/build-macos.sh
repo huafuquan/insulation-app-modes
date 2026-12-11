@@ -11,7 +11,7 @@ mkdir -p out/dylibs out/logs out/unstripped
 exec > >(tee out/logs/build.log) 2>&1
 hostname; uname -s; date -u; xcrun clang --version
 plutil -p "$SDK/SDKSettings.plist"
-for test in memory slim slim_wifi_differential a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
+for test in memory memory_revision slim slim_wifi_differential a39_wifi_events a39_color a39_lpm a38_wifi policy a39_scope a36_before a36_store a36_legacy a37_coordinator a37_events a37_evaluation a33_native a33_lpm a34_lpm a35 a35_entry; do
  python3 "tests/test_$test.py"
 done
 # Historical a20 suite superseded by exact a30 production harness.
@@ -40,6 +40,8 @@ cc -std=c11 -Wall -Wextra -Werror addon/memory/test-plan.c -o out/test-plan
 out/test-plan
 cc -std=c11 -Wall -Wextra -Werror addon/memory/test-round.c -o out/test-round
 out/test-round
+cc -std=c11 -Wall -Wextra -Werror addon/memory/test-admission.c -o out/test-admission
+out/test-admission
 python3 tools/package.py
 
 # tools/verify.py is historical dual-module evidence; replaced by test_a31.py.

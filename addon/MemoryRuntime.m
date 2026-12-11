@@ -36,10 +36,13 @@ static BOOL ClaimFeedback(uint64_t ticket){
  if(fd<0)return NO;
  struct stat st={0};BOOL claimed=NO;
  if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_uid==getuid()&&!(st.st_mode&0022)&&!flock(fd,LOCK_EX|LOCK_NB)){
-  uint64_t previous=0;ssize_t n=pread(fd,&previous,sizeof(previous),0);
-  if((n==0||n==sizeof(previous))&&ticket!=previous){
+  uint64_t recent[64]={0};ssize_t n=pread(fd,recent,sizeof(recent),0);
+  BOOL duplicate=NO;for(NSUInteger i=0;i<64;i++)if(recent[i]==ticket)duplicate=YES;
+  if(n>=0&&n%sizeof(uint64_t)==0&&!duplicate){
+   // Keep prior batches too: a delayed fallback must not replay after a newer batch.
+   memmove(recent+1,recent,sizeof(recent)-sizeof(uint64_t));recent[0]=ticket;
    // A write is visible to the other process before unlock; no main-thread fsync.
-   claimed=pwrite(fd,&ticket,sizeof(ticket),0)==sizeof(ticket);
+   claimed=pwrite(fd,recent,sizeof(recent),0)==sizeof(recent);
   }
   flock(fd,LOCK_UN);
  }

@@ -7,9 +7,11 @@ def attempt(path, ticket):
     won=False
     try:
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        previous=os.pread(fd,8,0)
-        if not previous or struct.unpack('Q',previous)[0]!=ticket:
-            won=os.pwrite(fd,struct.pack('Q',ticket),0)==8
+        previous=os.pread(fd,512,0)
+        recent=list(struct.unpack('Q'*(len(previous)//8),previous))
+        if ticket not in recent:
+            recent=([ticket]+recent+[0]*64)[:64]
+            won=os.pwrite(fd,struct.pack('Q'*64,*recent),0)==512
         fcntl.flock(fd,fcntl.LOCK_UN)
     except BlockingIOError:
         pass
@@ -34,4 +36,5 @@ if __name__=='__main__':
                     winners+=int(out)
                 assert winners==1
                 assert not attempt(path,ticket)
+            assert not attempt(path,100) # late fallback after two newer batches
         print('PASS atomic cross-process claim: one winner, duplicate suppression, next batch and clock rollback')

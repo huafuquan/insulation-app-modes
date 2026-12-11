@@ -16,7 +16,7 @@ assert '@"（弹窗）",@"（分钟）",@"（分钟）",@"（MB）",@"（MB）"'
 assert 'titleWidth' in u and 'unitWidth' in u
 assert 'label.titleLabel.minimumScaleFactor=.65' not in u
 assert 'INMemoryCapsuleProgress' in u and 'self.fill.layer.cornerRadius=MIN(h,CGRectGetWidth(self.fill.bounds))/2' in u
-assert 'flock(fd,LOCK_EX|LOCK_NB)' in s and 'pwrite(fd,&ticket' in s
+assert 'flock(fd,LOCK_EX|LOCK_NB)' in s and 'pwrite(fd,recent' in s
 assert 'if(!ClaimFeedback(ticket))return NO' in s
 assert 'toast.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:8' in s
 assert 'INMemoryFeedbackCapsule' in s and 'self.contentView.clipsToBounds=YES' in s

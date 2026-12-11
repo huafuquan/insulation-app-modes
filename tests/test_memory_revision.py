@@ -18,3 +18,7 @@ assert 'toast.userInteractionEnabled=NO' in s and 'UIWindowScene.class' in s
 assert 'acknowledged!=ticket' in s and 'now-ticket>300*NSEC_PER_MSEC' in s
 assert s.count('UINotificationFeedbackGenerator new')==1
 print('PASS Free metric, four native sections, clean labels, scene-aware single-result feedback source contracts')
+
+assert 'if(!lockSource)Feedback(result,failed)' in s
+assert 'AdmitFromSource(Number(INCustomCPURead(),@"memoryLockMask",0)&7,NO,YES)' in s
+assert '@"lastResult":result,@"lastError":@(failed)' in s

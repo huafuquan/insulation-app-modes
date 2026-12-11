@@ -80,7 +80,7 @@ static int MTPressure(BOOL deep,NSString *mode,BOOL sbAck){
    void *p=malloc((size_t)plan.block);if(!p){stop="allocation-failed";break;}
    chunks[count++]=p;volatile unsigned char *v=p;
    for(size_t i=0;i<plan.block;i+=page){v[i]=(unsigned char)(1+((i/page+count+r)%251));pages++;}
-   MTJSON(@{@"event":@"progress",@"progress":@(((double)r+(double)count/(double)plan.blocks)/(double)plan.rounds)});
+   MTJSON(@{@"event":@"progress",@"progress":@(.95*((double)r+(double)count/(double)plan.blocks)/(double)plan.rounds)});
    touched+=plan.block;peak=MAX(peak,count*plan.block);
    if(!MTSample(&s)){stop="snapshot-failed";break;}
    peakFootprint=MAX(peakFootprint,s.footprint);peakResident=MAX(peakResident,s.resident);

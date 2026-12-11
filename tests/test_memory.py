@@ -13,7 +13,8 @@ assert 'S_ISUID' in s and 'sb.st_uid!=0' in s and 'sb.st_mode&0022' in s
 assert 'char *env[]={"PATH=/usr/bin:/bin",NULL}' in s
 assert 'lastWorkerResult' in s and 'sbPhysBytes' in s and 'task.phys_footprint' in s
 assert 'UIApplicationDidEnterBackgroundNotification' in u and 'self.requestedHere=NO' in u
-assert 'memoryNotify"]?[prefs[@"memoryNotify"] boolValue]:YES' in u
+assert 'row==0?@"memoryNotify":@"memoryCooldownEnabled"' in u
+assert 'toggle.on=prefs[key]?[prefs[key] boolValue]:YES' in u
 assert 'argc!=2' in w and 'getuid()!=0 && getuid()!=501' in w
 for forbidden in ['system(', 'execv(', 'popen(', 'argv[2]']:assert forbidden not in w
 ent=plistlib.loads((R/'addon/memory/Executable.entitlements').read_bytes())

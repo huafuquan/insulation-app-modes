@@ -2,10 +2,21 @@
 extern void INMemoryRequest(NSUInteger mask);
 extern NSDictionary *INMemoryStatus(void);
 extern void INMemorySetUIVisible(BOOL visible);
+// Own the track/fill geometry; do not depend on UIProgressView private subviews.
+@interface INMemoryCapsuleProgress : UIView
+@property(nonatomic) float progress;
+@property(nonatomic,strong) UIView *fill;
+@end
+@implementation INMemoryCapsuleProgress
+- (instancetype)init { if((self=[super init])){self.backgroundColor=UIColor.tertiarySystemFillColor;self.clipsToBounds=YES;_fill=[UIView new];_fill.backgroundColor=INOrange();_fill.clipsToBounds=YES;[self addSubview:_fill];}return self; }
+- (CGSize)intrinsicContentSize{return CGSizeMake(UIViewNoIntrinsicMetric,8);}
+- (void)setProgress:(float)value{_progress=isfinite(value)?fminf(1,fmaxf(0,value)):0;[self setNeedsLayout];}
+- (void)layoutSubviews{[super layoutSubviews];CGFloat h=CGRectGetHeight(self.bounds);self.layer.cornerRadius=h/2;self.fill.frame=CGRectMake(0,0,CGRectGetWidth(self.bounds)*self.progress,h);self.fill.layer.cornerRadius=MIN(h,CGRectGetWidth(self.fill.bounds))/2;}
+@end
 @interface INMemoryController : UITableViewController
 @property(assign) BOOL requestedHere;
 @property(assign) int prefsToken;
-@property(strong) UIProgressView *memoryProgress;
+@property(strong) INMemoryCapsuleProgress *memoryProgress;
 @property(strong) UILabel *memoryResult;
 @property(strong) NSArray<UIButton *> *memoryActions;
 @end
@@ -49,12 +60,12 @@ extern void INMemorySetUIVisible(BOOL visible);
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { (void)tableView; return section<2?1:(section==2?2:3); }
 - (void)memoryTap:(UIButton *)sender { self.requestedHere=YES; INMemoryRequest(1u<<sender.tag); }
 - (void)memorySwitch:(UISwitch *)sender {
- NSString *key=@"memoryNotify"; BOOL value=sender.on;
+ NSString *key=sender.tag==1?@"memoryCooldownEnabled":@"memoryNotify"; BOOL value=sender.on;
  if(!INCustomCPUUpdate(^(NSMutableDictionary *p){p[key]=@(value);})){sender.on=!value;INError(self);}
 }
 - (void)editMemoryNumber:(UIButton *)sender {
  NSArray *keys=@[@"memoryCooldownMinutes",@"memoryLockMinutes",@"memoryAvailableMB",@"memorySBMB"];
- NSArray *titles=@[@"优化间隔（分钟）",@"锁屏等待（分钟）",@"内存低于（MB）",@"SB 高于（MB）"];
+ NSArray *titles=@[@"优化间隔（分钟）",@"锁屏等待（分钟）",@"内存低于（MB）",@"SB高于（MB）"];
  NSInteger index=sender.tag; NSString *key=keys[index];
  UIAlertController *a=[UIAlertController alertControllerWithTitle:titles[index] message:nil preferredStyle:UIAlertControllerStyleAlert];
  [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.keyboardType=UIKeyboardTypeNumberPad; NSDictionary *p=INCustomCPURead(); id value=p[key]; if(!value&&index<2&&p[index==0?@"memoryCooldown":@"memoryLockSeconds"])value=@(([p[index==0?@"memoryCooldown":@"memoryLockSeconds"] unsignedLongLongValue]+59)/60); f.text=value?[value description]:(index==0?@"1":@"0"); }];
@@ -87,18 +98,35 @@ extern void INMemorySetUIVisible(BOOL visible);
  [NSLayoutConstraint activateConstraints:@[[actions.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],[actions.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],[actions.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:4],[actions.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-4]]];[self refreshMemoryStatus];return cell;
  }
  if(path.section==1){
- self.memoryProgress=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];self.memoryProgress.progressTintColor=INOrange();
+ self.memoryProgress=[INMemoryCapsuleProgress new];
  self.memoryResult=[UILabel new];self.memoryResult.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];self.memoryResult.textColor=INOrange();self.memoryResult.numberOfLines=0;self.memoryResult.textAlignment=NSTextAlignmentCenter;
  UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.memoryProgress,self.memoryResult]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=0;stack.translatesAutoresizingMaskIntoConstraints=NO;[cell.contentView addSubview:stack];
  [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],[stack.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],[stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:18],[stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-18],[cell.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:56]]];[self refreshMemoryStatus];return cell;
  }
  NSInteger row=path.section==2?path.row:path.row+2;
- NSArray *titles=@[@"优化通知（弹窗）",@"优化间隔（分钟）",@"锁屏等待（分钟）",@"内存低于（MB）",@"SB 高于（MB）"];
- if(row<1){cell.textLabel.text=titles[row];cell.textLabel.font=INRuleTitleFont();UISwitch *toggle=[UISwitch new];toggle.onTintColor=INOrange();toggle.tag=row;toggle.on=prefs[@"memoryNotify"]?[prefs[@"memoryNotify"] boolValue]:YES;[toggle addTarget:self action:@selector(memorySwitch:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;return cell;}
+ NSArray *titles=@[@"优化通知",@"优化间隔",@"锁屏等待",@"内存低于",@"SB高于"];
+ NSArray *units=@[@"（弹窗）",@"（分钟）",@"（分钟）",@"（MB）",@"（MB）"];
  NSArray *keys=@[@"memoryCooldownMinutes",@"memoryLockMinutes",@"memoryAvailableMB",@"memorySBMB"];
- UIButton *label=[UIButton buttonWithType:UIButtonTypeSystem];label.tag=row-1;label.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;label.titleLabel.font=INRuleTitleFont();label.titleLabel.adjustsFontSizeToFitWidth=YES;label.titleLabel.minimumScaleFactor=.65;[label setTitleColor:UIColor.labelColor forState:UIControlStateNormal];id value=prefs[keys[row-1]]; if(!value&&row<=2&&prefs[row==1?@"memoryCooldown":@"memoryLockSeconds"])value=@(([prefs[row==1?@"memoryCooldown":@"memoryLockSeconds"] unsignedLongLongValue]+59)/60);[label setTitle:[NSString stringWithFormat:@"%@：%@",titles[row],value?: (row==1?@1:@0)] forState:UIControlStateNormal];[label.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[label addTarget:self action:@selector(editMemoryNumber:) forControlEvents:UIControlEventTouchUpInside];
- NSMutableArray *views=[NSMutableArray arrayWithObject:label];[label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
- if(row>=2){ NSArray *maskKeys=@[@"memoryLockMask",@"memoryAvailableMask",@"memorySBMask"];NSUInteger mask=[prefs[maskKeys[row-2]] unsignedIntegerValue]&7;NSMutableArray *buttons=[NSMutableArray array];for(NSInteger i=0;i<3;i++){UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];b.tag=(row-2)*3+i;[b setImage:[UIImage systemImageNamed:icons[i]] forState:UIControlStateNormal];b.tintColor=INOrange();b.backgroundColor=(mask&(1u<<i))?[INOrange() colorWithAlphaComponent:.20]:UIColor.tertiarySystemFillColor;b.layer.cornerRadius=10;b.accessibilityLabel=names[i];b.accessibilityTraits=UIAccessibilityTraitButton|((mask&(1u<<i))?UIAccessibilityTraitSelected:0);b.accessibilityHint=@"可多选，再次点击取消；全部取消则禁用规则";[b.heightAnchor constraintGreaterThanOrEqualToConstant:40].active=YES;[b addTarget:self action:@selector(memoryMode:) forControlEvents:UIControlEventTouchUpInside];[buttons addObject:b];}UIStackView *modes=[[UIStackView alloc] initWithArrangedSubviews:buttons];modes.spacing=8;modes.distribution=UIStackViewDistributionFillEqually;[modes.widthAnchor constraintEqualToConstant:148].active=YES;[views addObject:modes];}
- UIStackView *rowStack=[[UIStackView alloc] initWithArrangedSubviews:views];rowStack.spacing=6;rowStack.alignment=UIStackViewAlignmentCenter;rowStack.translatesAutoresizingMaskIntoConstraints=NO;[cell.contentView addSubview:rowStack];[NSLayoutConstraint activateConstraints:@[[rowStack.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],[rowStack.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],[rowStack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],[rowStack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10]]];return cell;
+ UIFont *font=INRuleTitleFont();
+ CGFloat titleWidth=ceil([@"优化通知" sizeWithAttributes:@{NSFontAttributeName:font}].width);
+ CGFloat unitWidth=ceil([@"（分钟）" sizeWithAttributes:@{NSFontAttributeName:font}].width);
+ UILabel *title=[UILabel new];title.text=titles[row];title.font=font;title.textAlignment=NSTextAlignmentJustified;
+ UILabel *unit=[UILabel new];unit.text=units[row];unit.font=font;
+ [title.widthAnchor constraintEqualToConstant:titleWidth].active=YES;[unit.widthAnchor constraintEqualToConstant:unitWidth].active=YES;
+ UIView *number=[UIView new];
+ if(row>0){UIButton *valueButton=[UIButton buttonWithType:UIButtonTypeSystem];valueButton.tag=row-1;valueButton.titleLabel.font=[UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightRegular];valueButton.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
+ id value=prefs[keys[row-1]];if(!value&&row<=2&&prefs[row==1?@"memoryCooldown":@"memoryLockSeconds"])value=@(([prefs[row==1?@"memoryCooldown":@"memoryLockSeconds"] unsignedLongLongValue]+59)/60);
+ [valueButton setTitle:[(value ?: (row==1?@1:@0)) description] forState:UIControlStateNormal];[valueButton addTarget:self action:@selector(editMemoryNumber:) forControlEvents:UIControlEventTouchUpInside];number=valueButton;}
+ [number.widthAnchor constraintGreaterThanOrEqualToConstant:72].active=YES;[number.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+ UIStackView *columns=[[UIStackView alloc] initWithArrangedSubviews:@[title,unit,number]];columns.spacing=0;columns.alignment=UIStackViewAlignmentCenter;
+ UIView *controls;
+ if(row<2){UISwitch *toggle=[UISwitch new];toggle.tag=row;toggle.onTintColor=INOrange();NSString *key=row==0?@"memoryNotify":@"memoryCooldownEnabled";toggle.on=prefs[key]?[prefs[key] boolValue]:YES;[toggle addTarget:self action:@selector(memorySwitch:) forControlEvents:UIControlEventValueChanged];controls=toggle;}
+ else{NSArray *maskKeys=@[@"memoryLockMask",@"memoryAvailableMask",@"memorySBMask"];NSUInteger mask=[prefs[maskKeys[row-2]] unsignedIntegerValue]&7;NSMutableArray *buttons=[NSMutableArray array];for(NSInteger i=0;i<3;i++){UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];b.tag=(row-2)*3+i;[b setImage:[UIImage systemImageNamed:icons[i]] forState:UIControlStateNormal];b.tintColor=INOrange();b.backgroundColor=(mask&(1u<<i))?[INOrange() colorWithAlphaComponent:.20]:UIColor.tertiarySystemFillColor;b.layer.cornerRadius=10;b.accessibilityLabel=names[i];b.accessibilityTraits=UIAccessibilityTraitButton|((mask&(1u<<i))?UIAccessibilityTraitSelected:0);[b.widthAnchor constraintEqualToConstant:44].active=YES;[b.heightAnchor constraintEqualToConstant:44].active=YES;[b addTarget:self action:@selector(memoryMode:) forControlEvents:UIControlEventTouchUpInside];[buttons addObject:b];}UIStackView *modes=[[UIStackView alloc] initWithArrangedSubviews:buttons];modes.spacing=8;controls=modes;}
+ CGFloat needed=titleWidth+unitWidth+72+12+148;
+ UIStackView *rowStack=[[UIStackView alloc] initWithArrangedSubviews:@[columns,controls]];rowStack.spacing=8;
+ rowStack.axis=(CGRectGetWidth(self.tableView.bounds)-64<needed)?UILayoutConstraintAxisVertical:UILayoutConstraintAxisHorizontal;
+ rowStack.alignment=rowStack.axis==UILayoutConstraintAxisVertical?UIStackViewAlignmentLeading:UIStackViewAlignmentCenter;
+ rowStack.translatesAutoresizingMaskIntoConstraints=NO;[cell.contentView addSubview:rowStack];
+ [NSLayoutConstraint activateConstraints:@[[rowStack.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],[rowStack.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],[rowStack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:8],[rowStack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8]]];return cell;
 }
 @end

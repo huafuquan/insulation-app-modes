@@ -8,6 +8,14 @@
 #import <signal.h>
 #import <time.h>
 #import <limits.h>
+#import <sys/file.h>
+#import <fcntl.h>
+#import <unistd.h>
+@interface INMemoryFeedbackCapsule : UIVisualEffectView
+@end
+@implementation INMemoryFeedbackCapsule
+- (void)layoutSubviews{[super layoutSubviews];self.layer.cornerRadius=CGRectGetHeight(self.bounds)/2;self.clipsToBounds=YES;self.contentView.layer.cornerRadius=CGRectGetHeight(self.bounds)/2;self.contentView.clipsToBounds=YES;}
+@end
 static dispatch_queue_t mq;static NSDictionary *ms;static BOOL mbusy,mvisible,mlocked,mlockUsed;static uint64_t generation,lockGeneration;static double lastEnd;static pid_t child;static dispatch_source_t sampler;static NSUInteger subscribers;static NSUInteger thresholdLatched;static int st=-1;
 static const char *statusName="hua.insulationhelper.memory.status";
 static double Now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
@@ -21,7 +29,23 @@ static void Sample(void){NSMutableDictionary *n=[ms mutableCopy]?:[NSMutableDict
 // Render in the process owning the foreground UI. Never create a private overlay window.
 static const char *feedbackName="hua.insulationhelper.memory.feedback";
 static const char *feedbackAckName="hua.insulationhelper.memory.feedback.ack";
-static uint64_t shownFeedback;
+// A shared, locked claim makes the Preferences/SpringBoard race atomic. Fail closed.
+static BOOL ClaimFeedback(uint64_t ticket){
+ NSString *path=[[StatePath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"hua.insulationhelper.memory-feedback.claim"];
+ int fd=open(path.fileSystemRepresentation,O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
+ if(fd<0)return NO;
+ struct stat st={0};BOOL claimed=NO;
+ if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_uid==getuid()&&!(st.st_mode&0022)&&!flock(fd,LOCK_EX|LOCK_NB)){
+  uint64_t previous=0;ssize_t n=pread(fd,&previous,sizeof(previous),0);
+  if((n==0||n==sizeof(previous))&&ticket!=previous){
+   // A write is visible to the other process before unlock; no main-thread fsync.
+   claimed=pwrite(fd,&ticket,sizeof(ticket),0)==sizeof(ticket);
+  }
+  flock(fd,LOCK_UN);
+ }
+ close(fd);return claimed;
+}
+static UIVisualEffectView *activeFeedbackToast;
 static BOOL NotificationsEnabled(void){id n=INCustomCPURead()[@"memoryNotify"];return !n||[n boolValue];}
 static UIWindow *FeedbackWindow(void){
  UIApplication *app=UIApplication.sharedApplication;
@@ -35,20 +59,23 @@ static UIWindow *FeedbackWindow(void){
 static BOOL ShowFeedback(NSDictionary *event){
  NSCAssert(NSThread.isMainThread,@"Feedback must run on main");
  uint64_t ticket=[event[@"feedbackID"] unsignedLongLongValue];
- if(!ticket||shownFeedback==ticket||!NotificationsEnabled())return NO;
+ if(!ticket||!NotificationsEnabled())return NO;
  UIWindow *w=FeedbackWindow();if(!w)return NO;
- shownFeedback=ticket;
+ // Root-controller coordinates rotate with its scene; a UIWindow subview does not.
+ UIView *host=w.rootViewController.view;if(!host.window)return NO;
+ if(!ClaimFeedback(ticket))return NO;
+ [activeFeedbackToast removeFromSuperview];
  UINotificationFeedbackGenerator *h=[UINotificationFeedbackGenerator new];[h notificationOccurred:[event[@"feedbackError"] boolValue]?UINotificationFeedbackTypeError:UINotificationFeedbackTypeSuccess];
- UIVisualEffectView *toast=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
- toast.userInteractionEnabled=NO;toast.layer.cornerRadius=16;toast.clipsToBounds=YES;toast.translatesAutoresizingMaskIntoConstraints=NO;
- UILabel *l=[UILabel new];l.text=event[@"feedbackMessage"];l.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];l.textColor=UIColor.labelColor;l.numberOfLines=0;l.textAlignment=NSTextAlignmentCenter;l.translatesAutoresizingMaskIntoConstraints=NO;
- [toast.contentView addSubview:l];[w addSubview:toast];[w bringSubviewToFront:toast];
- [NSLayoutConstraint activateConstraints:@[[toast.centerXAnchor constraintEqualToAnchor:w.safeAreaLayoutGuide.centerXAnchor],[toast.bottomAnchor constraintEqualToAnchor:w.safeAreaLayoutGuide.bottomAnchor constant:-28],[toast.widthAnchor constraintLessThanOrEqualToAnchor:w.safeAreaLayoutGuide.widthAnchor constant:-40],[l.leadingAnchor constraintEqualToAnchor:toast.contentView.leadingAnchor constant:18],[l.trailingAnchor constraintEqualToAnchor:toast.contentView.trailingAnchor constant:-18],[l.topAnchor constraintEqualToAnchor:toast.contentView.topAnchor constant:14],[l.bottomAnchor constraintEqualToAnchor:toast.contentView.bottomAnchor constant:-14]]];
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{[toast removeFromSuperview];});return YES;
+ UIVisualEffectView *toast=[[INMemoryFeedbackCapsule alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+ toast.userInteractionEnabled=NO;toast.layer.cornerRadius=12;toast.clipsToBounds=YES;toast.translatesAutoresizingMaskIntoConstraints=NO;
+ UILabel *l=[UILabel new];l.text=event[@"feedbackMessage"];l.font=[UIFont systemFontOfSize:13 weight:UIFontWeightMedium];l.textColor=UIColor.labelColor;l.numberOfLines=2;l.textAlignment=NSTextAlignmentCenter;l.translatesAutoresizingMaskIntoConstraints=NO;
+ [toast.contentView addSubview:l];[host addSubview:toast];[host bringSubviewToFront:toast];activeFeedbackToast=toast;
+ [NSLayoutConstraint activateConstraints:@[[toast.centerXAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.centerXAnchor],[toast.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:8],[toast.widthAnchor constraintLessThanOrEqualToAnchor:host.safeAreaLayoutGuide.widthAnchor constant:-32],[toast.widthAnchor constraintLessThanOrEqualToConstant:320],[l.leadingAnchor constraintEqualToAnchor:toast.contentView.leadingAnchor constant:20],[l.trailingAnchor constraintEqualToAnchor:toast.contentView.trailingAnchor constant:-20],[l.topAnchor constraintEqualToAnchor:toast.contentView.topAnchor constant:9],[l.bottomAnchor constraintEqualToAnchor:toast.contentView.bottomAnchor constant:-9]]];
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{[toast removeFromSuperview];if(activeFeedbackToast==toast)activeFeedbackToast=nil;});return YES;
 }
 static void Feedback(NSString *message,BOOL error){
  if(!NotificationsEnabled())return;
- uint64_t ticket=(uint64_t)(Now()*1e9);
+ uint64_t ticket=(uint64_t)(NSDate.date.timeIntervalSince1970*1e9);
  NSDictionary *event=@{@"feedbackID":@(ticket),@"feedbackMessage":message,@"feedbackError":@(error)};
  Publish(event);notify_post(feedbackName);
  // Preferences acknowledges only after rendering; otherwise SpringBoard owns the single result.
@@ -62,7 +89,7 @@ static void Admit(NSUInteger mask,BOOL manual);
 static void Reconfigure(void);
 static void Run(NSUInteger mask,BOOL manual,BOOL lockSource){NSDictionary *before=Metrics();__block BOOL failed=NO;uint64_t ticket=generation;NSUInteger stages=__builtin_popcount((unsigned)mask);dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{NSUInteger stage=0;for(NSUInteger i=0;i<3;i++){if(!(mask&(1u<<i)))continue;if(ticket!=__atomic_load_n(&generation,__ATOMIC_RELAXED)){failed=YES;break;}NSString *helper=[Root() stringByAppendingPathComponent:@"usr/libexec/insulation-memory-worker"];struct stat sb={0};if(!helper||lstat(helper.fileSystemRepresentation,&sb)||!S_ISREG(sb.st_mode)||sb.st_uid!=0||(sb.st_mode&0022)||!(sb.st_mode&S_ISUID)){failed=YES;break;}int fds[2];if(pipe(fds)){failed=YES;break;}posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_adddup2(&actions,fds[1],STDOUT_FILENO);posix_spawn_file_actions_addclose(&actions,fds[0]);posix_spawn_file_actions_addclose(&actions,fds[1]);const char *mode=i==0?"normal":i==1?"deep":"sb";char *args[]={(char *)helper.fileSystemRepresentation,(char *)mode,NULL};char *env[]={"PATH=/usr/bin:/bin",NULL};pid_t pid=0;int error=posix_spawn(&pid,args[0],&actions,NULL,args,env);posix_spawn_file_actions_destroy(&actions);close(fds[1]);if(error){close(fds[0]);failed=YES;break;}dispatch_sync(mq,^{child=pid;if(ticket!=generation)kill(pid,SIGTERM);});FILE *stream=fdopen(fds[0],"r");if(stream){char *line=NULL;size_t length=0;while(getline(&line,&length,stream)>0){NSData *data=[NSData dataWithBytes:line length:strlen(line)];NSDictionary *json=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];if([json isKindOfClass:NSDictionary.class]&&json[@"outcome"]){NSDictionary *record=[json copy];dispatch_async(mq,^{Publish(@{@"lastWorkerResult":record});});}if([json isKindOfClass:NSDictionary.class]&&[json[@"event"] isEqual:@"progress"]){double progress=(stage+MIN(.99,MAX(0,[json[@"progress"] doubleValue])))/stages;dispatch_async(mq,^{if(ticket==generation)Publish(@{@"progress":@(progress)});});}}free(line);fclose(stream);}else close(fds[0]);int result=0;pid_t waited;do{waited=waitpid(pid,&result,0);}while(waited<0&&errno==EINTR);if(waited<0)failed=YES;dispatch_sync(mq,^{child=0;});if(!WIFEXITED(result)||WEXITSTATUS(result)!=0)failed=YES;stage++;if(failed)break;}
  dispatch_async(mq,^{mbusy=NO;lastEnd=Now();Sample();Publish(@{@"busy":@NO,@"manual":@NO,@"progress":@0});NSNumber *a=before[@"availableBytes"],*b=ms[@"availableBytes"];NSString *result=a&&b?[NSString stringWithFormat:@"%@：剩余内存变化 %+.1f MB",failed?@"优化未完整完成":@"优化完成",(b.doubleValue-a.doubleValue)/1048576.0]:@"优化结束，内存指标不可用";Publish(@{@"lastResult":result,@"lastError":@(failed)});if(!lockSource)Feedback(result,failed);Reconfigure();});});(void)manual;}
-static void AdmitFromSource(NSUInteger mask,BOOL manual,BOOL lockSource){mask&=7;if(!mask||mbusy)return;NSDictionary *p=INCustomCPURead();double cooldown=Minutes(p,@"memoryCooldownMinutes",@"memoryCooldown",1)*60.0;if(!INMemoryCanAdmit((unsigned)mask,mbusy,manual,lastEnd,Now(),cooldown))return;mbusy=YES;__atomic_add_fetch(&generation,1,__ATOMIC_RELAXED);Publish(@{@"busy":@YES,@"manual":@(manual),@"progress":@0});Publish(@{@"source":lockSource?@"lock":(manual?@"manual":@"threshold")});Run(mask,manual,lockSource);}
+static void AdmitFromSource(NSUInteger mask,BOOL manual,BOOL lockSource){mask&=7;if(!mask||mbusy)return;NSDictionary *p=INCustomCPURead();double cooldown=(!p[@"memoryCooldownEnabled"]||[p[@"memoryCooldownEnabled"] boolValue])?Minutes(p,@"memoryCooldownMinutes",@"memoryCooldown",1)*60.0:0;if(!INMemoryCanAdmit((unsigned)mask,mbusy,manual,lastEnd,Now(),cooldown))return;mbusy=YES;__atomic_add_fetch(&generation,1,__ATOMIC_RELAXED);Publish(@{@"busy":@YES,@"manual":@(manual),@"progress":@0});Publish(@{@"source":lockSource?@"lock":(manual?@"manual":@"threshold")});Run(mask,manual,lockSource);}
 static void Admit(NSUInteger mask,BOOL manual){AdmitFromSource(mask,manual,NO);}
 static void Tick(void){if(mbusy)return;Sample();NSDictionary *p=INCustomCPURead();NSUInteger mask=0;uint64_t available=Number(p,@"memoryAvailableMB",0),sb=Number(p,@"memorySBMB",0);if(available&&ms[@"availableBytes"]&&[ms[@"availableBytes"] unsignedLongLongValue]<available*1048576ULL)mask|=Number(p,@"memoryAvailableMask",0)&7;if(sb&&ms[@"sbPhysBytes"]&&[ms[@"sbPhysBytes"] unsignedLongLongValue]>sb*1048576ULL)mask|=Number(p,@"memorySBMask",0)&7;NSUInteger fresh=mask&~thresholdLatched;thresholdLatched=mask;Admit(fresh,NO);}
 static void Reconfigure(void){NSDictionary *p=INCustomCPURead();BOOL thresholds=(Number(p,@"memoryAvailableMB",0)&&(Number(p,@"memoryAvailableMask",0)&7))||(Number(p,@"memorySBMB",0)&&(Number(p,@"memorySBMask",0)&7));BOOL needed=subscribers||thresholds;if(sampler){dispatch_source_cancel(sampler);sampler=nil;}if(needed){sampler=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,mq);uint64_t seconds=subscribers?5:15;dispatch_source_set_timer(sampler,dispatch_time(DISPATCH_TIME_NOW,seconds*NSEC_PER_SEC),seconds*NSEC_PER_SEC,NSEC_PER_SEC);dispatch_source_set_event_handler(sampler,^{Tick();});dispatch_resume(sampler);} }
@@ -76,7 +103,7 @@ __attribute__((constructor)) static void InstallMemory(void){@autoreleasepool{BO
  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
  NSDictionary *event=INMemoryStatus();
  // Ignore stale/coalesced results; no launch-time replay.
- uint64_t ticket=[event[@"feedbackID"] unsignedLongLongValue],now=(uint64_t)(Now()*1e9);
+ uint64_t ticket=[event[@"feedbackID"] unsignedLongLongValue],now=(uint64_t)(NSDate.date.timeIntervalSince1970*1e9);
  if(!ticket||now<ticket||now-ticket>300*NSEC_PER_MSEC)return;
  if(ShowFeedback(event)){int ack=-1;if(notify_register_check(feedbackAckName,&ack)==NOTIFY_STATUS_OK){notify_set_state(ack,ticket);notify_cancel(ack);}}
  });}return;}mq=dispatch_queue_create("hua.insulationhelper.memory",DISPATCH_QUEUE_SERIAL);ms=@{};
